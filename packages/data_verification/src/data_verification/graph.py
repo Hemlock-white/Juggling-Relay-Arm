@@ -100,6 +100,17 @@ def add_light_condition(graph: Graph, owner: URIRef, name: str, intensity: float
     return node
 
 
+def add_throw(graph: Graph, owner: URIRef, name: str, landing_x: float, landing_y: float, flight_time: float) -> URIRef:
+    """Where and when a thrown object arrives in an episode or run (``<owner>/throw/<name>``)."""
+    node = URIRef(f"{owner}/throw/{quote(name, safe='')}")
+    graph.add((node, RDF.type, CP.Throw))
+    graph.add((node, CP.name, Literal(name)))
+    for p, value in zip((CP.landingX, CP.landingY, CP.flightTime), (landing_x, landing_y, flight_time)):
+        graph.add((node, p, decimal_literal(value)))
+    graph.add((owner, CP.hasThrow, node))
+    return node
+
+
 def add_object_color(graph: Graph, owner: URIRef, name: str, rgb: tuple[float, float, float]) -> URIRef:
     """An object's diffuse color in an episode or run (``<owner>/color/<name>``)."""
     node = URIRef(f"{owner}/color/{quote(name, safe='')}")

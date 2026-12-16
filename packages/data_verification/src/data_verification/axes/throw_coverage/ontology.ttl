@@ -1,0 +1,122 @@
+# OWL vocabulary of the Throw Coverage axis (extends ontology/core.ttl).
+#
+# Added for the Juggling Relay Arm project. The three course axes describe the
+# scene when an episode starts. For a thrown object the robot has to handle the
+# arrival: where the object crosses the catch plane, and how long it flies.
+#
+# A ThrowCoverageAxis has ThrowRequirements. A requirement names one thrown
+# object, a landing area and a flight-time range, and splits them into
+# numBinsLandingX x numBinsLandingY x numBinsFlightTime cells; every cell needs
+# at least minEpisodesPerCell episodes whose throw falls inside it.
+#
+# Recorded facts (ingest):
+#   an Episode or Run has a Throw per thrown object (dataset column
+#   throw.<name> = [landing_x, landing_y, flight_time]). The landing point is
+#   relative to the centre of the catch area.
+# Derived by the verifier, never written by hand:
+#   verify   one ThrowCell per cell with its bounds and episodeCount
+#   compare  one ThrowPlacement per finished run and requirement
+
+@prefix cp:      <http://taica.course/cp/ontology#> .
+@prefix owl:     <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs:    <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd:     <http://www.w3.org/2001/XMLSchema#> .
+@prefix dcterms: <http://purl.org/dc/terms/> .
+
+<http://taica.course/cp/ontology/throw_coverage> a owl:Ontology ;
+    dcterms:title "Throw Coverage axis"@en ;
+    owl:imports <http://taica.course/cp/ontology> ;
+    owl:versionIRI <http://taica.course/cp/ontology/throw_coverage/1.0.0> .
+
+# ---- Recorded facts -----------------------------------------------------------
+
+cp:Throw a owl:Class ;
+    rdfs:subClassOf
+        [ a owl:Restriction ; owl:onProperty cp:name ; owl:qualifiedCardinality "1"^^xsd:nonNegativeInteger ; owl:onDataRange xsd:string ] ,
+        [ a owl:Restriction ; owl:onProperty cp:landingX ; owl:qualifiedCardinality "1"^^xsd:nonNegativeInteger ; owl:onDataRange xsd:decimal ] ,
+        [ a owl:Restriction ; owl:onProperty cp:landingY ; owl:qualifiedCardinality "1"^^xsd:nonNegativeInteger ; owl:onDataRange xsd:decimal ] ,
+        [ a owl:Restriction ; owl:onProperty cp:flightTime ; owl:qualifiedCardinality "1"^^xsd:nonNegativeInteger ; owl:onDataRange xsd:decimal ] ;
+    rdfs:label "Throw"@en ;
+    rdfs:comment "One thrown object in an episode or run: where its centre crosses the catch plane, relative to the centre of the catch area (metres), and the time from release to that moment (seconds)."@en .
+
+# ---- Requirements -------------------------------------------------------------
+
+cp:ThrowCoverageAxis a owl:Class ;
+    rdfs:subClassOf
+        cp:GeneralizationAxis ,
+        [ a owl:Restriction ; owl:onProperty cp:hasRequirement ; owl:allValuesFrom cp:ThrowRequirement ] ;
+    rdfs:label "Throw Coverage"@en ;
+    rdfs:comment "Variation in how a thrown object arrives. Not one of the three axes provided by the course; added for tasks with a moving object."@en .
+
+cp:ThrowRequirement a owl:Class ;
+    rdfs:subClassOf
+        cp:AxisRequirement ,
+        [ a owl:Restriction ; owl:onProperty cp:throwName ; owl:qualifiedCardinality "1"^^xsd:nonNegativeInteger ; owl:onDataRange xsd:string ] ,
+        [ a owl:Restriction ; owl:onProperty cp:landingXMin ; owl:qualifiedCardinality "1"^^xsd:nonNegativeInteger ; owl:onDataRange xsd:decimal ] ,
+        [ a owl:Restriction ; owl:onProperty cp:landingXMax ; owl:qualifiedCardinality "1"^^xsd:nonNegativeInteger ; owl:onDataRange xsd:decimal ] ,
+        [ a owl:Restriction ; owl:onProperty cp:landingYMin ; owl:qualifiedCardinality "1"^^xsd:nonNegativeInteger ; owl:onDataRange xsd:decimal ] ,
+        [ a owl:Restriction ; owl:onProperty cp:landingYMax ; owl:qualifiedCardinality "1"^^xsd:nonNegativeInteger ; owl:onDataRange xsd:decimal ] ,
+        [ a owl:Restriction ; owl:onProperty cp:flightTimeMin ; owl:qualifiedCardinality "1"^^xsd:nonNegativeInteger ; owl:onDataRange xsd:decimal ] ,
+        [ a owl:Restriction ; owl:onProperty cp:flightTimeMax ; owl:qualifiedCardinality "1"^^xsd:nonNegativeInteger ; owl:onDataRange xsd:decimal ] ,
+        [ a owl:Restriction ; owl:onProperty cp:numBinsLandingX ; owl:qualifiedCardinality "1"^^xsd:nonNegativeInteger ; owl:onDataRange xsd:positiveInteger ] ,
+        [ a owl:Restriction ; owl:onProperty cp:numBinsLandingY ; owl:qualifiedCardinality "1"^^xsd:nonNegativeInteger ; owl:onDataRange xsd:positiveInteger ] ,
+        [ a owl:Restriction ; owl:onProperty cp:numBinsFlightTime ; owl:qualifiedCardinality "1"^^xsd:nonNegativeInteger ; owl:onDataRange xsd:positiveInteger ] ,
+        [ a owl:Restriction ; owl:onProperty cp:minEpisodesPerCell ; owl:qualifiedCardinality "1"^^xsd:nonNegativeInteger ; owl:onDataRange xsd:positiveInteger ] ;
+    rdfs:label "Throw Requirement"@en ;
+    rdfs:comment "One thrown object, its landing area and flight-time range split into a grid, and the minimum number of dataset episodes per cell."@en .
+
+# ---- Verification results -----------------------------------------------------
+
+cp:ThrowCell a owl:Class ;
+    rdfs:subClassOf
+        [ a owl:Restriction ; owl:onProperty cp:index ; owl:qualifiedCardinality "1"^^xsd:nonNegativeInteger ; owl:onDataRange xsd:nonNegativeInteger ] ,
+        [ a owl:Restriction ; owl:onProperty cp:ofRequirement ; owl:qualifiedCardinality "1"^^xsd:nonNegativeInteger ; owl:onClass cp:ThrowRequirement ] ,
+        [ a owl:Restriction ; owl:onProperty cp:episodeCount ; owl:qualifiedCardinality "1"^^xsd:nonNegativeInteger ; owl:onDataRange xsd:nonNegativeInteger ] ;
+    rdfs:label "Throw Cell"@en ;
+    rdfs:comment "One cell of a throw requirement's grid, index k = (t * numBinsLandingY + j) * numBinsLandingX + i, with landing x bin i (cellI), landing y bin j (cellJ) and flight-time bin t (cellLayer), its bounds, and the number of dataset episodes in it. Written by verify."@en .
+
+cp:ThrowPlacement a owl:Class ;
+    rdfs:subClassOf
+        [ a owl:Restriction ; owl:onProperty cp:ofRun ; owl:qualifiedCardinality "1"^^xsd:nonNegativeInteger ; owl:onClass cp:Run ] ,
+        [ a owl:Restriction ; owl:onProperty cp:ofRequirement ; owl:qualifiedCardinality "1"^^xsd:nonNegativeInteger ; owl:onClass cp:ThrowRequirement ] ,
+        [ a owl:Restriction ; owl:onProperty cp:covered ; owl:qualifiedCardinality "1"^^xsd:nonNegativeInteger ; owl:onDataRange xsd:boolean ] ;
+    rdfs:label "Throw Placement"@en ;
+    rdfs:comment "Where a finished run's throw falls for one requirement: the bins (outside the ranges they run past the grid), the cell when inside (cp:inThrowCell), and whether that cell has at least minEpisodesPerCell dataset episodes."@en .
+
+[] a owl:AllDisjointClasses ;
+    owl:members ( cp:Throw cp:ThrowRequirement cp:ThrowCell cp:ThrowPlacement
+                  cp:Dataset cp:Episode cp:Rollout cp:Run cp:TaskObject cp:Position cp:Finding ) .
+
+# ---- Properties ---------------------------------------------------------------
+
+cp:hasThrow a owl:ObjectProperty ;
+    rdfs:label "has throw"@en ;
+    rdfs:comment "An episode or run has the throw of each thrown object."@en .
+cp:inThrowCell a owl:ObjectProperty ; rdfs:label "in throw cell"@en .
+cp:recordedThrow a owl:DatatypeProperty ;
+    rdfs:range xsd:string ;
+    rdfs:label "recorded throw"@en ;
+    rdfs:comment "The name of a thrown object a dataset has a throw.<name> column for."@en .
+cp:throwName a owl:DatatypeProperty ;
+    rdfs:range xsd:string ;
+    rdfs:label "throw name"@en ;
+    rdfs:comment "The thrown object a requirement is about, as in the dataset column throw.<name>."@en .
+cp:cellLayer a owl:DatatypeProperty ; rdfs:range xsd:integer ; rdfs:label "cell layer"@en .
+cp:landingX a owl:DatatypeProperty ; rdfs:range xsd:decimal ; rdfs:label "landing x"@en .
+cp:landingXMin a owl:DatatypeProperty ; rdfs:range xsd:decimal ; rdfs:label "landing x minimum"@en .
+cp:cellLandingXMin a owl:DatatypeProperty ; rdfs:range xsd:decimal ; rdfs:label "cell landing x minimum"@en .
+cp:landingXMax a owl:DatatypeProperty ; rdfs:range xsd:decimal ; rdfs:label "landing x maximum"@en .
+cp:cellLandingXMax a owl:DatatypeProperty ; rdfs:range xsd:decimal ; rdfs:label "cell landing x maximum"@en .
+cp:landingY a owl:DatatypeProperty ; rdfs:range xsd:decimal ; rdfs:label "landing y"@en .
+cp:landingYMin a owl:DatatypeProperty ; rdfs:range xsd:decimal ; rdfs:label "landing y minimum"@en .
+cp:cellLandingYMin a owl:DatatypeProperty ; rdfs:range xsd:decimal ; rdfs:label "cell landing y minimum"@en .
+cp:landingYMax a owl:DatatypeProperty ; rdfs:range xsd:decimal ; rdfs:label "landing y maximum"@en .
+cp:cellLandingYMax a owl:DatatypeProperty ; rdfs:range xsd:decimal ; rdfs:label "cell landing y maximum"@en .
+cp:flightTime a owl:DatatypeProperty ; rdfs:range xsd:decimal ; rdfs:label "flight time"@en .
+cp:flightTimeMin a owl:DatatypeProperty ; rdfs:range xsd:decimal ; rdfs:label "flight time minimum"@en .
+cp:cellFlightTimeMin a owl:DatatypeProperty ; rdfs:range xsd:decimal ; rdfs:label "cell flight time minimum"@en .
+cp:flightTimeMax a owl:DatatypeProperty ; rdfs:range xsd:decimal ; rdfs:label "flight time maximum"@en .
+cp:cellFlightTimeMax a owl:DatatypeProperty ; rdfs:range xsd:decimal ; rdfs:label "cell flight time maximum"@en .
+cp:numBinsLandingX a owl:DatatypeProperty ; rdfs:range xsd:positiveInteger ; rdfs:label "number of landing x bins"@en .
+cp:numBinsLandingY a owl:DatatypeProperty ; rdfs:range xsd:positiveInteger ; rdfs:label "number of landing y bins"@en .
+cp:numBinsFlightTime a owl:DatatypeProperty ; rdfs:range xsd:positiveInteger ; rdfs:label "number of flight time bins"@en .

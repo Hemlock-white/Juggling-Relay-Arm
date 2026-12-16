@@ -1,0 +1,36 @@
+# Throw Coverage axis: where and when a thrown ball arrives.
+#
+# Each episode's throw is read from the dataset column throw.<name> =
+# [landing_x, landing_y, flight_time]. The landing point is relative to the
+# centre of the catch area (metres); the flight time runs from the release until
+# the ball crosses the height of the waiting cup (seconds). The ranges below are
+# split into numBinsLandingX x numBinsLandingY x numBinsFlightTime cells; every
+# cell needs at least minEpisodesPerCell episodes.
+#
+# Guide: docs/juggling_relay.md
+
+@prefix cp:   <http://taica.course/cp/ontology#> .
+@prefix spec: <http://taica.course/cp/spec/mine#> .
+
+spec:throw_coverage_axis a cp:ThrowCoverageAxis .
+
+# --- BEGIN THROW ---
+spec:throw_coverage_axis cp:hasRequirement spec:ball_throw_requirement .
+
+spec:ball_throw_requirement a cp:ThrowRequirement ;
+    # Must match the dataset column name throw.ball.
+    cp:throwName "ball" ;
+
+    # Landing area. Numbers, e.g. -0.12 (not quoted).
+    cp:landingXMin "TODO" ; cp:landingXMax "TODO" ;
+    cp:landingYMin "TODO" ; cp:landingYMax "TODO" ;
+
+    # Flight time range, e.g. 0.45.
+    cp:flightTimeMin "TODO" ; cp:flightTimeMax "TODO" ;
+
+    # Number of cells along each range. Whole numbers, e.g. 3.
+    cp:numBinsLandingX "TODO" ; cp:numBinsLandingY "TODO" ; cp:numBinsFlightTime "TODO" ;
+
+    # Minimum number of episodes in each cell. Whole number, e.g. 4.
+    cp:minEpisodesPerCell "TODO" .
+# --- END THROW ---
