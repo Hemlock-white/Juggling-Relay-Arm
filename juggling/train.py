@@ -41,17 +41,17 @@ class FrameStore:
         columns = ["episode_index", "frame_index", "observation.state", "action"]
         numbers = {c: [] for c in columns}
         frames: dict[str, list[np.ndarray]] = {c: [] for c in CAMERAS}
-        samples: dict[str, list[np.ndarray]] = {c: [] for c in CAMERAS}
-        with ProcessPoolExecutor() as pool:
+        # Read a few rows at a time: a laptop's RAM is shared with everything else that is running.
+        with ProcessPoolExecutor(max_workers=2) as pool:
             for shard in shards:
-                table = pq.read_table(shard)
-                for c in columns:
-                    numbers[c].append(np.stack(table[c].to_numpy()) if c in columns[2:] else table[c].to_numpy())
-                for camera in CAMERAS:
-                    data = [row["bytes"] for row in table[f"observation.images.{camera}"].to_pylist()]
-                    for images in pool.map(_decode, [data[i : i + 64] for i in range(0, len(data), 64)]):
-                        frames[camera].append(images[..., 0].copy())
-                        samples[camera].append(images[:: max(1, len(images) // 2)].copy())
+                for table in pq.ParquetFile(shard).iter_batches(batch_size=256, columns=columns + [f"observation.images.{c}" for c in CAMERAS]):
+                    for c in columns:
+                        values = table.column(c).to_numpy(zero_copy_only=False)
+                        numbers[c].append(np.stack(values) if c in columns[2:] else values)
+                    for camera in CAMERAS:
+                        data = [row["bytes"] for row in table.column(f"observation.images.{camera}").to_pylist()]
+                        for images in pool.map(_decode, [data[i : i + 64] for i in range(0, len(data), 64)]):
+                            frames[camera].append(images[..., 0].copy())
         merged = {c: np.concatenate(v) for c, v in numbers.items()}
         episode = merged["episode_index"]
         assert (np.diff(episode) >= 0).all(), "episodes must be stored in order"
@@ -77,10 +77,10 @@ class FrameStore:
 
     def _check_stacking(self, shards: list[Path], n: int) -> None:
         """The images built here must equal the recorded ones."""
-        table = pq.read_table(shards[0], columns=[f"observation.images.{c}" for c in CAMERAS])
+        table = next(pq.ParquetFile(shards[0]).iter_batches(batch_size=1000, columns=[f"observation.images.{c}" for c in CAMERAS]))
         rows = np.unique(np.linspace(0, table.num_rows - 1, n).astype(int))
         for camera in CAMERAS:
-            recorded = _decode([table[f"observation.images.{camera}"][int(i)].as_py()["bytes"] for i in rows])
+            recorded = _decode([table.column(f"observation.images.{camera}")[int(i)].as_py()["bytes"] for i in rows])
             built = self.images(torch.as_tensor(rows, device=self.device), camera).permute(0, 2, 3, 1).cpu().numpy()
             if not np.array_equal(recorded, built):
                 raise RuntimeError(f"Rebuilt {camera} images differ from the recorded ones")

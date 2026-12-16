@@ -100,8 +100,6 @@ class ExpertConfig:
     """The cup should be in place this long before the ball arrives."""
     max_speed: float = 1.7
     """Cup speed limit (m/s); the FR3 datasheet allows 2 m/s."""
-    absorb_speed: float = 0.0
-    absorb_time: float = 0.0
 
 
 @dataclass(frozen=True)
