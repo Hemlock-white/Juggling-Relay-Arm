@@ -161,8 +161,8 @@ Every ball on target also stayed in the cup. The policy is the 16,000-step check
 of 50; the 20,000-step checkpoint got 45 of 50).
 
 - **The pick-up has a thin margin.** The policy places the hand up to 2 cm beside the ball, which is about all the grasp
-  tolerates: the hand hides the ball from the overhead camera, and the front camera looks along that direction. All 5
-  misses of the 20,000-step checkpoint come from this.
+  tolerates: the hand hides the ball from the overhead camera, and the front camera looks along that direction. The
+  20,000-step checkpoint missed 5 of 50; in the three we replayed, the hand closed 11 to 20 mm beside the ball.
 - **It is a short toss:** 23 cm to the side and 17 cm down in 0.37 s, and the hand moves along for the first 0.1 s. A relay
   needs a catch policy trained on such throws.
 - One training run, in simulation only.
