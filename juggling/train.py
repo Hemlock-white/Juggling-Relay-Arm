@@ -14,7 +14,7 @@ import io
 import json
 import math
 import time
-from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import numpy as np
@@ -40,9 +40,11 @@ class FrameStore:
         shards = sorted((root / "data").glob("**/*.parquet"))
         columns = ["episode_index", "frame_index", "observation.state", "action"]
         numbers = {c: [] for c in columns}
-        frames: dict[str, list[np.ndarray]] = {c: [] for c in CAMERAS}
-        # Read a few rows at a time: a laptop's RAM is shared with everything else that is running.
-        with ProcessPoolExecutor(max_workers=2) as pool:
+        # Images go to the GPU a few rows at a time, so the whole dataset is never held in the laptop's shared RAM.
+        rows, filled = sum(pq.ParquetFile(s).metadata.num_rows for s in shards), dict.fromkeys(CAMERAS, 0)
+        shape = (rows, DEFAULT.camera.height, DEFAULT.camera.width)
+        self.frames = {c: torch.empty(shape, dtype=torch.uint8, device=device) for c in CAMERAS}
+        with ThreadPoolExecutor(max_workers=4) as pool:
             for shard in shards:
                 for table in pq.ParquetFile(shard).iter_batches(batch_size=256, columns=columns + [f"observation.images.{c}" for c in CAMERAS]):
                     for c in columns:
@@ -51,7 +53,9 @@ class FrameStore:
                     for camera in CAMERAS:
                         data = [row["bytes"] for row in table.column(f"observation.images.{camera}").to_pylist()]
                         for images in pool.map(_decode, [data[i : i + 64] for i in range(0, len(data), 64)]):
-                            frames[camera].append(images[..., 0].copy())
+                            at = filled[camera]
+                            self.frames[camera][at : at + len(images)] = torch.from_numpy(images[..., 0].copy()).to(device)
+                            filled[camera] += len(images)
         merged = {c: np.concatenate(v) for c, v in numbers.items()}
         episode = merged["episode_index"]
         assert (np.diff(episode) >= 0).all(), "episodes must be stored in order"
@@ -64,7 +68,7 @@ class FrameStore:
         self.end = to(np.repeat(starts + lengths - 1, lengths), torch.long)
         self.state = to(merged["observation.state"].astype(np.float32))
         self.action = to(merged["action"].astype(np.float32))
-        self.frames = {c: to(np.concatenate(frames[c])) for c in CAMERAS}
+        assert all(n == rows for n in filled.values()), "some frames were not loaded"
         self.ages = to(DEFAULT.camera.stack_steps, torch.long)
         self._check_stacking(shards, check)
 
