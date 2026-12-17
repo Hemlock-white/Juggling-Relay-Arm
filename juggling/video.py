@@ -2,6 +2,8 @@
 
     python -m juggling.video --out demo.mp4 --seeds 10003 10017 \
         --panel "Scripted expert" expert --panel "Round 0 data" <checkpoint> --panel "Round 1 data" <checkpoint>
+
+Add ``--task toss`` for Stage 2 (controllers: expert, blind or a checkpoint).
 """
 
 from __future__ import annotations
@@ -17,7 +19,6 @@ from PIL import Image, ImageDraw, ImageFont
 from .config import WORK_DIR
 from .env import CatchEnv
 from .evaluate import ActController
-from .expert import CatchExpert
 
 SIZE = (480, 400)  # width, height of one panel
 SLOW = 2  # shown at half speed; the flight lasts only half a second
@@ -31,13 +32,17 @@ def _font(size: int):
         return ImageFont.load_default(size)
 
 
-def film(env: CatchEnv, controller, seed: int) -> tuple[list[np.ndarray], bool]:
+def film(env: CatchEnv, expert, controller, seed: int) -> tuple[list[np.ndarray], bool]:
     camera = mujoco.Renderer(env.model, SIZE[1], SIZE[0])
     obs, frames, done, info = env.reset(seed), [], False, {"success": False}
-    expert = CatchExpert(env)
-    expert.reset()
+    if controller == "blind":
+        goal, env.target = env.target, np.array(env.cfg.toss.target_centre)
+        expert.reset()
+        env.target = goal
+    elif controller == "expert":
+        expert.reset()
     while not done:
-        if controller == "expert":
+        if controller in ("expert", "blind"):
             actions = [expert.action()]
         elif controller == "still":
             actions = [env.home]
@@ -68,16 +73,25 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--out", required=True)
     parser.add_argument("--seeds", type=int, nargs="+", required=True)
-    parser.add_argument("--panel", nargs=2, action="append", metavar=("TITLE", "CONTROLLER"), required=True, help="CONTROLLER is expert, still or a checkpoint directory")
+    parser.add_argument("--panel", nargs=2, action="append", metavar=("TITLE", "CONTROLLER"), required=True, help="CONTROLLER is expert, still (catch), blind (toss) or a checkpoint directory")
+    parser.add_argument("--task", choices=("catch", "toss"), default="catch")
+    parser.add_argument("--slow", type=int, default=SLOW, help="1 = real time, 2 = half speed")
     parser.add_argument("--replan", type=int, default=5)
     args = parser.parse_args()
 
-    controllers = [(t, c if c in ("expert", "still") else ActController(Path(c), args.replan, False)) for t, c in args.panel]
-    env = CatchEnv(render=True)
+    controllers = [(t, c if c in ("expert", "still", "blind") else ActController(Path(c), args.replan, False)) for t, c in args.panel]
+    if args.task == "toss":
+        from .toss_env import TossEnv as Env
+        from .toss_expert import TossExpert as Expert
+    else:
+        from .env import CatchEnv as Env
+        from .expert import CatchExpert as Expert
+    env = Env(render=True)
+    expert = Expert(env)
     out = Path(args.out) if Path(args.out).is_absolute() else WORK_DIR / "results" / args.out
-    with imageio.get_writer(out, fps=50 // SLOW, quality=8, macro_block_size=None) as writer:
+    with imageio.get_writer(out, fps=50 // args.slow, quality=8, macro_block_size=None) as writer:
         for seed in args.seeds:
-            clips = [(title, *film(env, controller, seed)) for title, controller in controllers]
+            clips = [(title, *film(env, expert, controller, seed)) for title, controller in controllers]
             length = max(len(frames) for _, frames, _ in clips) + 15
             for i in range(length):
                 panels = []
