@@ -66,17 +66,18 @@ python -m juggling.video --out demo.mp4 --seeds 10000 10001 --panel "Script" exp
 
 A checkpoint is `~/juggling/train/<name>/checkpoints/<step>/pretrained_model`, in LeRobot's format.
 
-## Stage 1 results (17 December 2026)
+## Stage 1 results (18 December 2026)
 
 | Condition (same 100 throws) | Caught | 95% interval |
 |---|---|---|
 | Cup does not move | 28 | 20–38% |
 | ACT, round 0 data (narrow: 1 of 27 cells covered) | **47** | 38–57% |
 | ACT, round 1 data (full: 27 of 27 cells covered) | **97** | 92–99% |
+| ACT, round 1 data, single image (motion not visible) | **35** | 26–45% |
 | Scripted expert | 100 | 96–100% |
 
 All 53 misses of the round 0 policy are in cells with no demonstrations (`store.py compare`). One training run per
-dataset. Both policies are the 16,000-step checkpoint of a 20,000-step schedule: it was chosen for round 1 on the
+condition. All three policies are the 16,000-step checkpoint of a 20,000-step schedule: it was chosen for round 1 on the
 selection seeds, and round 0 was stopped shortly after that step.
 
 ![Round 0](juggling_results/round0_coverage_and_catches.png)
