@@ -1,0 +1,51 @@
+# Object Poses axis for the Stage 2 toss: where the ball lies in the box and where the cup is held.
+#
+# Both are recorded by juggling/toss_record.py as object_position.ball and object_position.cup (metres, world frame;
+# the first frame of each episode counts). The course's existing axis is used as it is.
+#
+# Copy this file to my_specs/juggling_toss/ and replace every "TODO" with a number (not quoted).
+
+@prefix cp:   <http://taica.course/cp/ontology#> .
+@prefix spec: <http://taica.course/cp/spec/mine#> .
+
+spec:object_pose_axis a cp:ObjectPoseAxis .
+
+# --- BEGIN OBJECT ---
+spec:object_pose_axis cp:hasRequirement spec:ball_requirement .
+
+spec:ball_requirement a cp:ObjectPositionRequirement ;
+    cp:hasTaskObject spec:ball ;
+    cp:hasAreaConfiguration spec:ball_area ;
+    cp:minEpisodesPerCell "TODO" .
+
+spec:ball a cp:TaskObject ;
+    cp:name "ball" .
+
+spec:ball_area a cp:AreaConfiguration ;
+    cp:hasCoverageGrid spec:ball_grid ;
+    cp:areaXMin "TODO" ; cp:areaXMax "TODO" ;
+    cp:areaYMin "TODO" ; cp:areaYMax "TODO" .
+
+spec:ball_grid a cp:CoverageGrid ;
+    cp:numCellW "TODO" ; cp:numCellH "TODO" .
+# --- END OBJECT ---
+
+# --- BEGIN OBJECT ---
+spec:object_pose_axis cp:hasRequirement spec:cup_requirement .
+
+spec:cup_requirement a cp:ObjectPositionRequirement ;
+    cp:hasTaskObject spec:cup ;
+    cp:hasAreaConfiguration spec:cup_area ;
+    cp:minEpisodesPerCell "TODO" .
+
+spec:cup a cp:TaskObject ;
+    cp:name "cup" .
+
+spec:cup_area a cp:AreaConfiguration ;
+    cp:hasCoverageGrid spec:cup_grid ;
+    cp:areaXMin "TODO" ; cp:areaXMax "TODO" ;
+    cp:areaYMin "TODO" ; cp:areaYMax "TODO" .
+
+spec:cup_grid a cp:CoverageGrid ;
+    cp:numCellW "TODO" ; cp:numCellH "TODO" .
+# --- END OBJECT ---

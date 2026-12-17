@@ -84,6 +84,56 @@ class CatchConfig:
 
 
 @dataclass(frozen=True)
+class TossConfig:
+    """Stage 2: the right arm picks the ball out of the box and throws it at the cup held by the left arm."""
+
+    box_centre: tuple[float, float] = (0.50, -0.22)
+    box_inner: tuple[float, float] = (0.26, 0.16)
+    box_wall_height: float = 0.030
+    box_wall: float = 0.006
+    box_slope: float = 0.10
+    """Radians. The floor drops towards -y, so the ball always comes to rest against that wall."""
+    box_floor: float = 0.008
+    """Height of the floor at its lowest point."""
+    ball_x: tuple[float, float] = (-0.06, 0.06)
+    """Where the ball lies along the low wall, from the box centre."""
+
+    target_centre: tuple[float, float, float] = (0.65, 0.28, 0.55)
+    """The cup rim is held at this height; x and y change every episode."""
+    target_range: float = 0.08
+    tolerance: float = 0.06
+    """Success: the ball passes within this distance of the target at the target height."""
+
+    tcp: float = 0.1034
+    """Distance from the hand flange to the middle of the finger pads."""
+    finger_speed: float = 0.05
+    """m/s per finger, Franka Hand datasheet."""
+    grip_force: float = 30.0
+    """N. The Franka Hand holds up to 70 N continuously."""
+    time_limit: float = 5.0
+
+
+@dataclass(frozen=True)
+class TossPlanConfig:
+    """Timing and release pose of the scripted toss. The pose comes from ``python -m juggling.toss_search``."""
+
+    flight_time: float = 0.37
+    q_release: tuple[float, ...] = (-1.8440, -1.2621, 1.2401, -1.2633, 1.3425, 1.5945, -0.3510)
+    release_rates: tuple[float, ...] = (-0.6251, 0.6372, 0.8869, 1.8763, 3.8775, 2.6147, 0.3056)
+    q_ready: tuple[float, ...] = (-1.5752, -1.5578, 1.2155, -2.6612, 0.6383, 2.1138, -1.2295)
+    window_before: float = 0.02
+    window_after: float = 0.10
+    """The hand falls with the ball from 20 ms before to 100 ms after the planned release."""
+    speed_up: float = 0.5
+    brake: float = 0.4
+    approach: float = 0.6
+    lower: float = 0.5
+    approach_height: float = 0.08
+    close: float = 0.5
+    wind_up: float = 1.0
+
+
+@dataclass(frozen=True)
 class CameraConfig:
     width: int = 320
     height: int = 240
@@ -110,6 +160,8 @@ class Config:
     catch: CatchConfig = field(default_factory=CatchConfig)
     camera: CameraConfig = field(default_factory=CameraConfig)
     expert: ExpertConfig = field(default_factory=ExpertConfig)
+    toss: TossConfig = field(default_factory=TossConfig)
+    toss_plan: TossPlanConfig = field(default_factory=TossPlanConfig)
 
 
 DEFAULT = Config()

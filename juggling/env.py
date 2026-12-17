@@ -124,8 +124,11 @@ class CatchEnv:
 
     # ---- Observation -----------------------------------------------------------
 
+    def robot_state(self) -> np.ndarray:
+        return self.data.qpos[self.ids.left_q].astype(np.float32).copy()
+
     def observe(self) -> dict:
-        obs = {"state": self.data.qpos[self.ids.left_q].astype(np.float32).copy()}
+        obs = {"state": self.robot_state()}
         if self.render_images:
             for camera, frames in self._frames.items():
                 self.renderer.update_scene(self.data, camera)
