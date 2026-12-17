@@ -72,7 +72,14 @@ def _write_figures(args: argparse.Namespace, store, result, **kinds) -> None:
 def _write_json(args: argparse.Namespace, result) -> None:
     if args.json:
         args.json.parent.mkdir(parents=True, exist_ok=True)
-        args.json.write_text(json.dumps(result.to_dict(), indent=2, default=_json_default) + "\n")
+        args.json.write_text(json.dumps(_string_keys(result.to_dict()), indent=2, default=_json_default) + "\n")
+
+
+def _string_keys(value):
+    """Grid cells are stored under (column, row) keys, which JSON cannot write: (1, 0) becomes "1,0"."""
+    if isinstance(value, dict):
+        return {",".join(map(str, k)) if isinstance(k, tuple) else k: _string_keys(v) for k, v in value.items()}
+    return [_string_keys(v) for v in value] if isinstance(value, (list, tuple)) else value
 
 
 def _json_default(value):

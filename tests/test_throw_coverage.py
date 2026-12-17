@@ -113,8 +113,9 @@ def test_compare_separates_covered_and_uncovered_throws(tmp_path: Path, spec: Pa
     ingest(tmp_path, CENTRES[:4])  # only landing x < 0
     store(tmp_path, "verify", "--store", "stores/ds", "--spec", spec)
     log = make_log(tmp_path / "run.jsonl", [(CENTRES[0], True), (CENTRES[1], True), (CENTRES[5], False), (CENTRES[6], True), ((0.3, 0.0, 0.5), False)])
-    result = store(tmp_path, "compare", "--store", "stores/ds", "--spec", spec, "--rollout-log", log)
+    result = store(tmp_path, "compare", "--store", "stores/ds", "--spec", spec, "--rollout-log", log, "--json", "c.json")
     assert "covered: 2/5 runs" in result.stdout, result.stdout + result.stderr
+    assert '"1,0,1"' in (tmp_path / "c.json").read_text()
     assert "2/2" in result.stdout and "1/3" in result.stdout
     assert "record more throws with" in result.stdout and "outside your ranges" in result.stdout
     assert list((tmp_path / "stores/ds/figures/compare").glob("*_throw.png"))
