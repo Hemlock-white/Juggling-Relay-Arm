@@ -46,8 +46,8 @@ class TossExpert:
     def action(self) -> np.ndarray:
         env = self.env
         t = env.steps * env.cfg.sim.control_dt
-        # The target is held for one control step; aim for its middle, and lead by the servo lag and the arm's inertia.
-        q, v, a = self.motion(t + env.cfg.sim.control_dt / 2)
+        # The joints reach this target at the end of the control step. Lead by the servo lag and the arm's inertia.
+        q, v, a = self.motion(t + env.cfg.sim.control_dt)
         self.arm.pose(q)
         mujoco.mj_comPos(env.model, self.arm.data)
         mujoco.mj_crb(env.model, self.arm.data)

@@ -89,10 +89,12 @@ class TossEnv(CatchEnv):
         d.ctrl[self.ids.grip_u] = self.grip_command
 
     def step(self, action: np.ndarray) -> tuple[dict, bool, dict]:
-        """Apply 7 joint targets and the gripper command for one control step."""
+        """Apply 7 joint targets and the gripper command for one control step. Like a real robot controller, the joints
+        are led to the new target in small steps instead of one jump, which would overload the motors."""
         m, d, i, t = self.model, self.data, self.ids, self.cfg.toss
-        d.ctrl[i.right_u] = np.clip(action[:7], i.right_range[:, 0], i.right_range[:, 1])
-        for _ in range(self.cfg.sim.substeps):
+        before, goal, n = d.ctrl[i.right_u].copy(), np.clip(action[:7], i.right_range[:, 0], i.right_range[:, 1]), self.cfg.sim.substeps
+        for k in range(1, n + 1):
+            d.ctrl[i.right_u] = before + (goal - before) * k / n
             self._move_fingers(bool(action[7] > 0.5))
             mujoco.mj_step(m, d)
             self.time += m.opt.timestep
