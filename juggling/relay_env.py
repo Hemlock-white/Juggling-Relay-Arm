@@ -2,8 +2,8 @@
 tips it back into the box, and the cycle starts again.
 
 Observation: the two images, 7 + 7 joint angles and the finger opening. Action: 7 joint targets for the left arm, 7 for
-the right arm, and the gripper command (above 0.5 = open). A random gust can push the flying ball off course, so the
-catch arm has to watch the ball and move.
+the right arm, and the gripper command (above 0.5 = open). At the release a random push can send the ball off course (as
+if the throw came out wrong), so the catch arm has to watch the ball and move.
 """
 
 from __future__ import annotations
@@ -44,6 +44,16 @@ class RelayEnv(TossEnv):
         t = cfg.toss
         self.box_low = np.array([t.box_centre[0] - t.box_inner[0] / 2, t.box_centre[1] - t.box_inner[1] / 2])
         self.box_high = np.array([t.box_centre[0] + t.box_inner[0] / 2, t.box_centre[1] + t.box_inner[1] / 2])
+        m = self.model
+        self._hand = np.array([g for g in range(m.ngeom) if m.body(m.geom_bodyid[g]).name.startswith(("right_", "toss_"))])
+        self._hand_contacts = (self.model.geom_contype[self._hand].copy(), self.model.geom_conaffinity[self._hand].copy())
+        self.ghost_until = None
+
+    def _fingers_solid(self, solid: bool) -> None:
+        """The model is shared by every environment in this process, so this is always undone (reset, timeout)."""
+        m = self.model
+        m.geom_contype[self._hand], m.geom_conaffinity[self._hand] = (self._hand_contacts if solid else (0, 0))
+        self.ghost_until = None if solid else self.time + self.cfg.relay.pass_through
 
     def reset(self, seed: int, ball_x: float | None = None, gust: float | None = None, first_push: np.ndarray | None = None) -> dict:
         """``gust``: largest push in metres of landing shift (default from the config, 0 = calm). ``first_push`` fixes
@@ -58,6 +68,7 @@ class RelayEnv(TossEnv):
         self.light = np.array([rng.uniform(*LIGHT_INTENSITY), rng.uniform(*LIGHT_TEMPERATURE)])
         m.light_diffuse[i.light] = self.light[0] * temperature_to_rgb(self.light[1])
         noise = rng.uniform(-self.cfg.catch.joint_noise, self.cfg.catch.joint_noise, 14)
+        self._fingers_solid(True)
         mujoco.mj_resetData(m, d)
         d.qpos[i.left_q], d.ctrl[i.left_u] = self.cup_waiting + noise[:7], self.cup_waiting + noise[:7]
         d.qpos[i.right_q], d.ctrl[i.right_u] = self.home + noise[7:], self.home + noise[7:]
@@ -83,7 +94,7 @@ class RelayEnv(TossEnv):
         """Continue from the exact state of another environment (used by the script to practise a toss)."""
         mujoco.mj_copyData(self.data, self.model, other.data)
         for name in ("steps", "time", "ball_x", "target", "light", "opening", "grip_command", "cycles", "phase", "lifted", "release_time",
-                     "landing", "landing_time", "pushed", "in_cup_steps", "caught", "resting_steps", "failure", "_previous_ball"):
+                     "landing", "landing_time", "pushed", "in_cup_steps", "caught", "resting_steps", "failure", "_previous_ball", "ghost_until"):
             value = getattr(other, name)
             setattr(self, name, value.copy() if isinstance(value, np.ndarray) else value)
         self.gust, self.push, self.pushes, self.log = 0.0, np.zeros(2), [np.zeros(2)] * (self.cycles + 1), []
@@ -112,9 +123,10 @@ class RelayEnv(TossEnv):
                 self.phase = "held"
             elif self.phase == "held" and not held:
                 self.phase, self.release_time = "flying", self.time
-        if self.phase == "flying":
-            if not self.pushed and self.time - self.release_time >= self.cfg.relay.gust_after:
                 self._push(ball)
+        if self.ghost_until is not None and self.time >= self.ghost_until:
+            self._fingers_solid(True)
+        if self.phase == "flying":
             height = self.target[2]
             if self.landing is None and self._previous_ball[2] >= height > ball[2]:
                 f = (self._previous_ball[2] - height) / (self._previous_ball[2] - ball[2])
@@ -127,8 +139,9 @@ class RelayEnv(TossEnv):
         v = d.qvel[i.ball_v : i.ball_v + 3]
         dz = ball[2] - self.target[2]
         remaining = (v[2] + np.sqrt(max(v[2] ** 2 + 2 * G * dz, 0.0))) / G
-        if remaining > 0.05:
+        if remaining > 0.05 and np.any(self.push):
             d.qvel[i.ball_v : i.ball_v + 2] += self.push / remaining
+            self._fingers_solid(False)
         self.pushed = True
 
     def _track_cycle(self) -> None:

@@ -138,9 +138,10 @@ class RelayConfig:
     """Stage 3: toss, catch, tip the ball back into the box, repeat."""
 
     gust: float = 0.08
-    """A gust pushes the flying ball so that it lands up to this far from the cup's waiting point (each direction)."""
-    gust_after: float = 0.12
-    """Seconds after the release, once the ball has left the hand."""
+    """A push at the release (a throw that comes out wrong) moves the landing point up to this far from the cup's waiting
+    point, in each direction."""
+    pass_through: float = 0.3
+    """After a push, the ball passes through the toss arm and its opening fingers for this long instead of bouncing off."""
     approach: float = 1.6
     """The toss arm starts from its resting pose, farther from the box than in Stage 2."""
     tip_point: tuple[float, float, float] = (0.50, -0.17, 0.20)
