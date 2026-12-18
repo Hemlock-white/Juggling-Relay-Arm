@@ -20,7 +20,7 @@ import numpy as np
 from .config import DEFAULT, WORK_DIR
 from .evaluate import ActController, run, wilson
 
-SEEDS = {"evaluation": range(10000, 10030), "selection": range(20000, 20010)}
+SEEDS = {"evaluation": range(10000, 10030), "selection": range(20000, 20010), "selection30": range(20000, 20030)}
 
 
 def _worker(connection, controller: str, gust: float, stop_after: int) -> None:
@@ -61,6 +61,8 @@ def main() -> None:
     parser.add_argument("--replan", type=int, default=5)
     parser.add_argument("--workers", type=int, default=2)
     args = parser.parse_args()
+    if (WORK_DIR / "results" / f"{args.name}.json").exists():
+        parser.error(f"results/{args.name}.json exists; choose another --name")
     if (args.controller == "act") != (args.checkpoint is not None):
         parser.error("--checkpoint goes with --controller act")
 
