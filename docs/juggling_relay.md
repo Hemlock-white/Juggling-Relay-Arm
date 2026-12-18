@@ -220,8 +220,9 @@ With pushes, by how far the push moved the ball (catches / tosses that reached t
 - **Choosing the checkpoint:** 20,000 steps, re-planning after every control step (not every 5), chosen on 10 selection
   runs where it finished 6 of 10. On the 30 evaluation runs it finished 5. The selection was too small to be reliable.
 - **First attempt:** a policy trained on the first 45 cycles finished 0 of 10 selection runs. It stopped for seconds with
-  the ball in the cup, because the script had held still there for 0.5 s, and some grips were 1 to 2 cm off. Removing
-  the pause, a side camera and 50 new demonstrations gave the policy above.
+  the ball in the cup, because the script had held still there for 0.5 s, and in a replayed run the ball slipped out of
+  the closed gripper during the swing (in Stage 2, such grips were 1 to 2 cm off). Removing the pause, a side camera and
+  50 new demonstrations gave the policy above.
 - One training run per dataset, in simulation only.
 
 ![Stage 3 coverage](juggling_results/stage3_coverage.png)
