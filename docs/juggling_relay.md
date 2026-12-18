@@ -2,7 +2,8 @@
 
 Advanced Level project: two robot arms that toss, catch and repeat. Sections 1 to 6 cover
 **Stage 1, the catch**: the simulator throws a ball and one arm has to catch it in a cup, seeing only camera images and
-its own joint angles. Section 7 covers **Stage 2, the toss**: the other arm picks the ball up and throws it into the cup.
+its own joint angles. Section 7 covers **Stage 2, the toss**: the other arm picks the ball up and throws it into the cup. Section 8 covers
+**Stage 3, the relay**: toss, catch, tip the ball back into the box, and again.
 
 ## 1. The task
 
@@ -175,6 +176,62 @@ of 50; the 20,000-step checkpoint got 45 of 50).
 | `juggling/toss_plan.py`, `toss_expert.py` | The motion plan and the script that follows it |
 | `juggling/toss_search.py` | Finds the release pose (run once, stored in `config.py`) |
 | `juggling/toss_record.py`, `toss_evaluate.py` | Demonstrations and evaluation |
+
+## 8. Stage 3: the relay
+
+| | |
+|---|---|
+| Cycle | The right arm picks the ball out of the box and throws it; the left arm catches it in the cup, tips it back into the box and returns; the right arm waits until the cup has left the box |
+| Policy | One ACT policy for both arms: 15 actions (7 + 7 joint targets and the gripper), 15 state values |
+| Push | At the release, a random push can move the landing point up to 8 cm in x and in y, as if the throw came out wrong. The ball passes through the toss arm for 0.3 s instead of bouncing off it |
+| Success | At least 3 full cycles within 60 s |
+| Demonstrations | 50 single cycles, the push aimed at each of 3 x 3 landing cells in turn |
+| Cameras | As in Stage 2, but the second camera looks from the side (it keeps the name `overhead`), where the ball's place in the box is easy to see |
+
+**What the data check caught.** In the first recording, the push came 0.12 s after the release, while the ball was
+still between the opening fingers, which absorbed part of it. `store.py verify` showed 4 of the 9 landing cells below
+the minimum of 4 demonstrations, one of them empty, and most balls bunched in the middle column. After the fix (push at
+the release), all 9 cells were covered.
+
+![First recording](juggling_results/stage3_first_recording_coverage.png)
+
+### Stage 3 results (18 December 2026)
+
+30 runs of 60 s each, the same seeds for every controller.
+
+| Controller | With pushes: 3 cycles reached | Mean cycles | Calm: 3 cycles reached | Mean cycles |
+|---|---|---|---|---|
+| Script, cup held still | 0 / 30 (0–11%) | 0.6 | 30 / 30 | 6.0 |
+| **ACT, one policy for both arms** | **5 / 30** (7–34%) | 1.1 | **16 / 30** (36–70%) | 3.6 |
+| Script | 30 / 30 (89–100%) | 6.0 | 30 / 30 | 6.0 |
+
+With pushes, by how far the push moved the ball (catches / tosses that reached the cup):
+
+| Push | ACT | Cup held still | Script |
+|---|---|---|---|
+| under 4 cm | 9/10 | 7/7 | 31/31 |
+| 4 to 8 cm | 21/33 | 12/29 | 110/110 |
+| over 8 cm | 3/13 | 0/13 | 39/39 |
+| all | **33/56** | 19/49 | 180/180 |
+
+- **The policy does follow the ball**, catching 59% of pushed tosses against 39% for a still cup, but it is far from the
+  script. Its failures: 23 missed catches and 6 failed pick-ups with pushes; 8 missed catches and 9 failed pick-ups when
+  calm. When it works, it is quick: 12 calm runs reached 7 cycles in 60 s.
+- **Choosing the checkpoint:** 20,000 steps, re-planning after every control step (not every 5), chosen on 10 selection
+  runs where it finished 6 of 10. On the 30 evaluation runs it finished 5. The selection was too small to be reliable.
+- **First attempt:** a policy trained on the first 45 cycles finished 0 of 10 selection runs. It stopped for seconds with
+  the ball in the cup, because the script had held still there for 0.5 s, and some grips were 1 to 2 cm off. Removing
+  the pause, a side camera and 50 new demonstrations gave the policy above.
+- One training run per dataset, in simulation only.
+
+![Stage 3 coverage](juggling_results/stage3_coverage.png)
+
+| File | What it does |
+|---|---|
+| `juggling/relay_env.py` | Both arms, the push, the cycle counter and failure checks |
+| `juggling/relay_expert.py` | The scripted relay: toss, a catch that follows the ball, tip, return |
+| `juggling/relay_record.py`, `relay_evaluate.py` | Demonstrations and the 60 s evaluation |
+| `my_specs/juggling_relay/` | Throw Coverage (where the push sends the ball) and Object Poses (ball in the box) |
 
 The bounce calibration in `throws.py` and the confidence interval in `evaluate.py` are adapted from Mini PAC-MAN, an
 earlier group course project (ICT PAI, November 2026).
