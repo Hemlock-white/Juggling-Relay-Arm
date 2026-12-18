@@ -19,22 +19,24 @@ from .scene import Indices, build_spec
 FINGER_OPEN = 0.04
 
 
-@lru_cache(maxsize=2)
-def _toss_model(cfg: Config) -> tuple[mujoco.MjModel, np.ndarray]:
+@lru_cache(maxsize=4)
+def _toss_model(cfg: Config, task: str = "toss") -> tuple[mujoco.MjModel, np.ndarray]:
     from .kinematics import find_home
 
-    model = build_spec(cfg, "toss").compile()
+    model = build_spec(cfg, task).compile()
     return model, find_home(model, np.asarray(cfg.toss.target_centre))
 
 
 class TossEnv(CatchEnv):
+    TASK = "toss"
+
     def __init__(self, cfg: Config = DEFAULT, render: bool = True):
         from collections import deque
 
         from .kinematics import CupIK
 
         self.cfg = cfg
-        self.model, self.cup_home = _toss_model(cfg)
+        self.model, self.cup_home = _toss_model(cfg, self.TASK)
         self.data, self.ids = mujoco.MjData(self.model), Indices(self.model)
         self.render_images = render
         cam = cfg.camera

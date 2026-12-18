@@ -143,7 +143,8 @@ class RelayExpert:
         if env.cycles != self.cycle and self.returned:
             self._start_cycle()  # the toss arm waits until the cup has left the box
         right, grip = self._toss_action()
-        if env.phase == "caught" and self.return_motion is None and env.cycles == self.cycle:
+        # Start back as soon as the ball is in the cup: a still pause here leaves a policy unable to tell when to move.
+        if env.phase in ("flying", "caught") and env.in_cup_steps >= 3 and self.return_motion is None and env.cycles == self.cycle:
             self._plan_return()
         if self.return_motion is not None:
             left = self._return_action()

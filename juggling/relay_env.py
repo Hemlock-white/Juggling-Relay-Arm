@@ -37,6 +37,8 @@ def relay_plan_config(cfg: Config) -> Config:
 
 
 class RelayEnv(TossEnv):
+    TASK = "relay"
+
     def __init__(self, cfg: Config = DEFAULT, render: bool = True):
         super().__init__(cfg, render)
         self.home = resting_pose(cfg)
@@ -163,8 +165,8 @@ class RelayEnv(TossEnv):
                 self.cycles += 1
                 self.ball_x = float(ball[0] - self.cfg.toss.box_centre[0])
                 self._new_cycle()
-        if self.phase in ("box", "returning", "caught") and ball[2] < 0.06 and not in_box and speed < 0.05:
-            self.failure = "ball left the box" if self.phase == "box" else "ball fell outside the box"
+        if ball[2] < 0.06 and not in_box and speed < 0.05:
+            self.failure = {"box": "ball left the box", "held": "dropped the ball", "flying": "missed the catch"}.get(self.phase, "ball fell outside the box")
         if self.phase == "box" and self.time > 0 and self._stalled():
             self.failure = "failed pick"
 
