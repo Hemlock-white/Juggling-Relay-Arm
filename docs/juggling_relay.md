@@ -236,3 +236,55 @@ With pushes, by how far the push moved the ball (catches / tosses that reached t
 
 The bounce calibration in `throws.py` and the confidence interval in `evaluate.py` are adapted from Mini PAC-MAN, an
 earlier group course project (ICT PAI, November 2026).
+
+## 9. Relay v2: an attempt to make it look like juggling (19 December 2026, not finished)
+
+Branch `stage3-relay-v2`. Three changes were planned; the push at the release, the 0.3 s pass-through and the
+no-pause catch stay as in Stage 3.
+
+| Change | Target | Result |
+|---|---|---|
+| a) Sloped trough instead of the box: the cup tips where it waits, the ball rolls down to the pick spot | the relay still works | Works in a short trial: with the Stage 3 toss, 5 of 5 pushed selection runs (seeds 20000-20004) reached 3 cycles, in 20.6-21.2 s each. A ball dropped at three points of the trough stopped at the pick spot after 1.0-1.15 s |
+| b) A high juggling toss | flight 0.45-0.65 s, rise of at least 15 cm above the release, at least 35 cm sideways, hand speed reported | **Not met**: no release pose found within the FR3 joint speed limits (below) |
+| c) One camera layout: front as before, `side` on the cup arm's side (+y), high | ball seen by `side` in at least 90% of flight frames, and by some camera in every frame | **Partly met** in the same 5 runs: `side` saw the ball in 100% of 270 flight frames, `front` in 99.6%. Some camera saw it in 93.3% of all 5,197 frames, not 100%: unseen while it sat in the cup (318 frames), on the pad or being picked (22) and held (9) |
+
+The 04:00 gate (scripted relay reaching 3 cycles in at least 28 of 30 pushed selection runs, with a, b and c met)
+therefore failed, and the night went to improving Stage 3 instead (branch `stage3-relay`).
+
+**Why the toss failed.** A ball that rises 15 cm needs 1.72 m/s upwards at the release; 35 cm sideways in 0.45-0.65 s
+adds 0.54-0.78 m/s, so the hand has to move at about 1.8-1.9 m/s (computed from the flight, not measured). Making the
+hand fall with the ball for 20 ms before the release as well, as in Stage 2, would push that to about 2.0 m/s, so v2
+plans the falling motion only after the release. The toss search (`python -m juggling.toss_search --variant relay2`)
+then found no usable pose in three runs:
+
+- First run: flight time fixed at 0.50 s. Together with the rise and a hand speed under 1.95 m/s, that leaves a band of
+  release heights only about 2 cm tall, and random poses almost never fall in it.
+- Second run: the flight time follows from the release height (0.47-0.62 s), for a planned rise of 16.5 cm and 36 cm
+  sideways (a margin over 15 cm and 35 cm).
+- Third run: the joint speed margin was relaxed from 85% to 95% of the limits.
+
+A count over 18,827 candidate release poses that passed the cheap checks (arc, hand speed at most 2.0 m/s, finger
+direction) shows why. Even the best of them needs 88% of the joint speed limits at the release, the median 211%. Only 24
+needed less than 95%:
+
+- 18 could not reach the pick spot from their release posture.
+- 4 gave no plan.
+- 2 needed 99% and 135% of the limits over the whole swing.
+
+**Hand speed in the simulation.** With the Stage 3 toss, the tool point's measured peak speed was 2.20-2.21 m/s in all
+5 runs, although the planned toss peaks at 1.95 m/s (from the Stage 2 search). That toss rises only 7.7 cm above the point where the ball leaves the
+fingers, travels 15-32 cm sideways (with pushes) and flies 0.36 s.
+
+**What might work next:** a toss arm mounted farther from the cup, a lower rise, or accepting the joint speed overrun.
+For c), a camera position that looks into the cup.
+
+| File | What it does |
+|---|---|
+| `juggling/relay2_env.py`, `relay2_expert.py` | Relay v2 environment (trough, side camera) and script (tip in place) |
+| `juggling/scene.py` (`_add_trough`) | The trough: 10 degree slope, closed top end under the cup, flat pad without side walls at the pick spot |
+| `juggling/relay2_check.py` | Gate check: cycles, toss arc, hand speed, segmentation visibility per camera |
+| `juggling/toss_search.py --variant relay2` | Release pose search with the arc constraints |
+| `my_specs/juggling_relay_v2/` | Copies of the Stage 3 specs: flight time 0.45-0.65 s; ball area one cell at the pick spot |
+
+Camera names now come from the environment (`RelayEnv2.CAMERAS = ("front", "side")`), the dataset (training) and the
+checkpoint (evaluation), so Stage 1-3 datasets and checkpoints keep `overhead`. Results: `~/juggling/results/relay2_trial_oldtoss_5b.json`.

@@ -38,10 +38,11 @@ def relay_plan_config(cfg: Config) -> Config:
 
 class RelayEnv(TossEnv):
     TASK = "relay"
+    resting = staticmethod(resting_pose)
 
     def __init__(self, cfg: Config = DEFAULT, render: bool = True):
         super().__init__(cfg, render)
-        self.home = resting_pose(cfg)
+        self.home = self.resting(cfg)
         self.cup_waiting = self.cup_ik.solve(np.array(cfg.toss.target_centre), self.cup_home, iterations=300)
         t = cfg.toss
         self.box_low = np.array([t.box_centre[0] - t.box_inner[0] / 2, t.box_centre[1] - t.box_inner[1] / 2])

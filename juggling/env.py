@@ -40,6 +40,8 @@ def temperature_to_rgb(kelvin: float) -> np.ndarray:
 
 
 class CatchEnv:
+    CAMERAS = CAMERAS
+
     def __init__(self, cfg: Config = DEFAULT, render: bool = True):
         self.cfg = cfg
         model, home = _model_and_home(cfg)
@@ -49,7 +51,7 @@ class CatchEnv:
         self.render_images = render
         cam = cfg.camera
         self.renderer = mujoco.Renderer(self.model, cam.height, cam.width) if render else None
-        self._frames = {c: deque(maxlen=max(cam.stack_steps) + 1) for c in CAMERAS}
+        self._frames = {c: deque(maxlen=max(cam.stack_steps) + 1) for c in self.CAMERAS}
         self.robot_geoms = {g for g in range(self.model.ngeom) if g != self.ids.ball_geom}
 
     # ---- Episode ---------------------------------------------------------------

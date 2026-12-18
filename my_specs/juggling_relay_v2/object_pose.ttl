@@ -1,0 +1,31 @@
+# Object Poses axis for relay v2: where the ball lies when a cycle starts. With the trough it always rolls to the same
+# pick spot against the end wall, so the area is one cell around that spot (Stage 3 had three places along the box wall).
+#
+# Both are recorded by juggling/toss_record.py as object_position.ball and object_position.cup (metres, world frame;
+# the first frame of each episode counts). The course's existing axis is used as it is.
+
+@prefix cp:   <http://taica.course/cp/ontology#> .
+@prefix spec: <http://taica.course/cp/spec/mine#> .
+
+spec:object_pose_axis a cp:ObjectPoseAxis .
+
+# --- BEGIN OBJECT ---
+spec:object_pose_axis cp:hasRequirement spec:ball_requirement .
+
+spec:ball_requirement a cp:ObjectPositionRequirement ;
+    cp:hasTaskObject spec:ball ;
+    cp:hasAreaConfiguration spec:ball_area ;
+    cp:minEpisodesPerCell 8 .
+
+spec:ball a cp:TaskObject ;
+    cp:name "ball" .
+
+spec:ball_area a cp:AreaConfiguration ;
+    cp:hasCoverageGrid spec:ball_grid ;
+    cp:areaXMin 0.63 ; cp:areaXMax 0.67 ;
+    cp:areaYMin -0.20 ; cp:areaYMax -0.16 .
+
+spec:ball_grid a cp:CoverageGrid ;
+    cp:numCellW 1 ; cp:numCellH 1 .
+# --- END OBJECT ---
+

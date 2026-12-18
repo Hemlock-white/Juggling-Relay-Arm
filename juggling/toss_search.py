@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import json
 import multiprocessing as mp
+import os
 import time
 from dataclasses import replace
 from pathlib import Path
@@ -18,8 +19,15 @@ from pathlib import Path
 import mujoco
 import numpy as np
 
-from .config import DEFAULT, WORK_DIR, Config
+from .config import DEFAULT, WORK_DIR, Config, G
 from .toss_plan import GRAVITY, SPEED, Motion, TossArm, plan_toss, release_velocity
+
+VARIANT = os.environ.get("JUGGLING_TOSS_VARIANT", "toss")
+""""toss" (Stage 2) or "relay2" (relay v2: a high juggling arc; set by --variant, read again in every worker)."""
+RISE, SIDEWAYS, FLIGHT = 0.165, 0.36, (0.47, 0.62)
+"""Relay v2 only: the ball rises this far above the release (m), travels at least this far sideways (m), and the flight
+time, which follows from the release height, stays in this range (s). The targets are 15 cm, 35 cm and 0.45-0.65 s; the
+extra is margin."""
 
 MARGIN = 0.10
 TORQUE = np.array([87.0] * 4 + [12.0] * 3)
@@ -27,8 +35,9 @@ HAND_SPEED = 1.95
 """m/s. The FR3 datasheet allows 2."""
 
 
-def with_pose(cfg: Config, q, rates) -> Config:
-    return replace(cfg, toss_plan=replace(cfg.toss_plan, q_release=tuple(map(float, q)), release_rates=tuple(map(float, rates))))
+def with_pose(cfg: Config, q, rates, flight_time: float | None = None) -> Config:
+    plan = replace(cfg.toss_plan, q_release=tuple(map(float, q)), release_rates=tuple(map(float, rates)))
+    return replace(cfg, toss_plan=plan if flight_time is None else replace(plan, flight_time=float(flight_time)))
 
 
 def targets(cfg: Config) -> list[np.ndarray]:
@@ -37,7 +46,11 @@ def targets(cfg: Config) -> list[np.ndarray]:
 
 
 def ball_position(cfg: Config, x: float = 0.0) -> np.ndarray:
-    """The ball at rest against the low wall, ``x`` from the box centre."""
+    """The ball at rest against the low wall, ``x`` from the box centre (relay v2: against the trough's end wall)."""
+    if VARIANT == "relay2":
+        from .relay2_env import pick_spot
+
+        return pick_spot(cfg)
     t = cfg.toss
     return np.array([t.box_centre[0] + x, t.box_centre[1] - t.box_inner[1] / 2 + cfg.ball.radius, 0.0301])
 
@@ -94,14 +107,27 @@ class Scorer:
         from .kinematics import CupIK, find_home
         from .scene import build_spec
 
-        self.cfg = DEFAULT
-        model = build_spec(self.cfg, "toss").compile()
+        if VARIANT == "relay2":
+            from .relay2_env import RELAY2
+
+            self.cfg = RELAY2
+        else:
+            self.cfg = DEFAULT
+        model = build_spec(self.cfg, VARIANT).compile()
         self.arm, self.centre = TossArm(model), np.array(self.cfg.toss.target_centre)
         cup_q, cups = find_home(model, self.centre), CupIK(model)
         self.cup_qs = [cups.solve(t, cup_q, iterations=200) for t in targets(self.cfg)]
 
+    def flight_time(self, q: np.ndarray) -> float:
+        """Relay v2: the time to fall from the release to the cup's height after rising RISE above the release."""
+        if VARIANT != "relay2":
+            return self.cfg.toss_plan.flight_time
+        drop = self.centre[2] - self.arm.pose(q)[0][2]
+        up = np.sqrt(2 * G * RISE)
+        return float((up + np.sqrt(up * up - 2 * G * drop)) / G)
+
     def velocity(self, q: np.ndarray) -> np.ndarray:
-        return release_velocity(self.arm.pose(q)[0], self.centre, self.cfg.toss_plan.flight_time)
+        return release_velocity(self.arm.pose(q)[0], self.centre, self.flight_time(q))
 
     def turn_fingers(self, q: np.ndarray, v: np.ndarray, margin: float = 0.3) -> np.ndarray | None:
         """Turn the last joint until the fingers open sideways to the throw."""
@@ -113,9 +139,18 @@ class Scorer:
         options = [o for o in options if self.arm.lo[6] + margin < o < self.arm.hi[6] - margin]
         return np.r_[q[:6], min(options, key=lambda o: abs(o - q[6]))] if options else None
 
+    def arc_ok(self, q: np.ndarray) -> bool:
+        """Relay v2: the throw from this release point rises and travels far enough."""
+        if VARIANT != "relay2":
+            return True
+        p = self.arm.pose(q)[0]
+        return bool(FLIGHT[0] <= self.flight_time(q) <= FLIGHT[1] and np.hypot(*(self.centre[:2] - p[:2])) >= SIDEWAYS)
+
     def __call__(self, q: np.ndarray, rates: np.ndarray, limit: float = 0.95) -> dict | None:
         arm, cfg = self.arm, self.cfg
-        trial, ball = with_pose(cfg, q, rates), ball_position(cfg)
+        if not self.arc_ok(q):
+            return None
+        trial, ball = with_pose(cfg, q, rates, self.flight_time(q) if VARIANT == "relay2" else None), ball_position(cfg)
         try:
             ready = arm.grasp(ball + [0, 0, 0.18], q, iterations=400)
             if ready is None:
@@ -133,7 +168,7 @@ class Scorer:
         return {
             "share": float(worst[0]), "acceleration": float(worst[1]), "hand_speed": float(worst[2]),
             "torque": float(worst[3]), "touching": float(worst[4]), "release": p.tolist(),
-            "q": q.tolist(), "rates": rates.tolist(), "ready": ready.tolist(),
+            "q": q.tolist(), "rates": rates.tolist(), "ready": ready.tolist(), "flight_time": trial.toss_plan.flight_time,
         }
 
 
@@ -185,7 +220,7 @@ def _search(job: tuple[int, float]) -> list[dict]:
             continue
         v = score.velocity(q)
         speed = np.linalg.norm(v)
-        if speed > 1.8 or r[:, 2] @ v / speed < -0.3:
+        if speed > (2.0 if VARIANT == "relay2" else 1.8) or r[:, 2] @ v / speed < -0.3 or not score.arc_ok(q):
             continue
         q = score.turn_fingers(q, v)
         if q is None:
@@ -194,8 +229,10 @@ def _search(job: tuple[int, float]) -> list[dict]:
         y = arm.pose(q)[1][:, 1]
         tilt = (np.eye(3) - np.outer(y, y)) @ jr
         a_ub = np.vstack([np.c_[np.diag(1 / SPEED), -np.ones(7)], np.c_[-np.diag(1 / SPEED), -np.ones(7)], np.c_[tilt, np.zeros(3)], np.c_[-tilt, np.zeros(3)]])
-        best = linprog(np.r_[np.zeros(7), 1], A_ub=a_ub, b_ub=np.r_[np.zeros(14), 1.5 * np.ones(6)], A_eq=np.c_[jp, np.zeros(3)], b_eq=v, bounds=[(None, None)] * 7 + [(0, None)], method="highs")
-        if best.success and best.x[7] < 0.85 and (good := score(q, best.x[:7])):
+        # Relay v2's high toss needs at least 88% of the joint speed limits at the release, so it gets less margin.
+        turn, share = (2.0, 0.95) if VARIANT == "relay2" else (1.5, 0.85)
+        best = linprog(np.r_[np.zeros(7), 1], A_ub=a_ub, b_ub=np.r_[np.zeros(14), turn * np.ones(6)], A_eq=np.c_[jp, np.zeros(3)], b_eq=v, bounds=[(None, None)] * 7 + [(0, None)], method="highs")
+        if best.success and best.x[7] < share and (good := score(q, best.x[:7])):
             found.append(good)
     return found
 
@@ -207,7 +244,9 @@ def main() -> None:
     parser.add_argument("--workers", type=int, default=3, help="Each needs about 0.7 GB of memory.")
     parser.add_argument("--refine-jobs", type=int, default=6, help="How many of the best poses to refine.")
     parser.add_argument("--start-from", type=Path, help="JSON list of poses ({q, rates}) to refine as well.")
+    parser.add_argument("--variant", choices=("toss", "relay2"), default="toss")
     args = parser.parse_args()
+    os.environ["JUGGLING_TOSS_VARIANT"] = args.variant  # the spawned workers read it when they import this module
     with mp.get_context("spawn").Pool(args.workers) as pool:
         found = [f for part in pool.map(_search, [(k, args.seconds) for k in range(args.workers)]) for f in part]
         if args.start_from:
@@ -215,9 +254,11 @@ def main() -> None:
             found += [f for f in pool.starmap(_rescore, given) if f]
         found.sort(key=cost)
         print(f"{len(found)} usable poses; refining the best", flush=True)
+        if not found:
+            raise SystemExit("No usable pose found")
         jobs = [(k, args.refine_seconds, found[k % len(found)]) for k in range(args.refine_jobs)]
         found = sorted(pool.map(_refine, jobs, chunksize=1), key=cost)
-    out = WORK_DIR / "results" / "toss_search.json"
+    out = WORK_DIR / "results" / ("toss_search.json" if args.variant == "toss" else f"toss_search_{args.variant}.json")
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(found, indent=1))
     print(f"Best saved to {out}")

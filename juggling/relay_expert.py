@@ -22,7 +22,7 @@ class RelayExpert:
         self.arm, self.cfg = TossArm(env.model), relay_plan_config(env.cfg)
         self.stiffness = env.model.actuator_gainprm[env.ids.right_u, 0]
         self._a, self._t = np.zeros(env.model.nv), np.zeros(env.model.nv)
-        self._twin = RelayEnv(env.cfg, render=False) if practice else None
+        self._twin = type(env)(env.cfg, render=False) if practice else None
 
     def reset(self) -> None:
         env = self.env
@@ -53,7 +53,7 @@ class RelayExpert:
     def _rehearse(self, aim: np.ndarray) -> np.ndarray | None:
         twin = self._twin
         twin.copy_from(self.env)
-        rehearsal = RelayExpert(twin, practice=0, catch=False)
+        rehearsal = type(self)(twin, practice=0, catch=False)
         rehearsal.history, rehearsal.left_q = [], self.left_q.copy()
         rehearsal._start_cycle(aim)
         while twin.landing is None and twin.failure is None and twin.time - self.env.time < 8:

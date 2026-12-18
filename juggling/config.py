@@ -156,6 +156,29 @@ class RelayConfig:
 
 
 @dataclass(frozen=True)
+class TroughConfig:
+    """Relay v2: a sloped trough from under the cup's waiting point down to the pick spot, in place of the box. The cup
+    tips where it waits; the ball drops in, rolls down and stops against the end wall. The last stretch is flat and has no
+    side walls, so the open fingers fit around the ball. Long enough for a queue of balls later."""
+
+    x: float = 0.65
+    y_top: float = 0.29
+    """Inner face of the closed top end, just past where a tipped ball drops."""
+    y_pad: float = -0.14
+    """The slope ends here; the flat pad runs from here to the end wall."""
+    y_end: float = -0.20
+    """Inner face of the end wall; the ball comes to rest against it."""
+    floor_top: float = 0.255
+    """Floor height at the top end."""
+    slope: float = 0.17
+    """Radians, about 10 degrees."""
+    width: float = 0.05
+    wall: float = 0.006
+    wall_height: float = 0.035
+    end_height: float = 0.022
+
+
+@dataclass(frozen=True)
 class CameraConfig:
     width: int = 320
     height: int = 240
@@ -185,6 +208,7 @@ class Config:
     toss: TossConfig = field(default_factory=TossConfig)
     toss_plan: TossPlanConfig = field(default_factory=TossPlanConfig)
     relay: RelayConfig = field(default_factory=RelayConfig)
+    trough: TroughConfig = field(default_factory=TroughConfig)
 
 
 DEFAULT = Config()

@@ -4,6 +4,8 @@
 
 One episode is one full cycle: pick up, toss, catch, tip back into the box, both arms back where they started. The
 gust of each episode aims at one of 3 x 3 landing cells in turn, so that every cell gets demonstrations.
+
+``--variant relay2`` records relay v2 (trough, high toss, cameras "front" and "side").
 """
 
 from __future__ import annotations
@@ -19,19 +21,22 @@ import numpy as np
 from .config import DEFAULT, DEMO_SEEDS, WORK_DIR
 from .coverage import balanced_cells
 
-TASK = "toss the ball, catch it in the cup and tip it back into the box."
-CAMERAS = ("front", "overhead")
+TASKS = {
+    "relay": "toss the ball, catch it in the cup and tip it back into the box.",
+    "relay2": "toss the ball high, catch it in the cup and tip it into the trough.",
+}
+CAMERAS = {"relay": ("front", "overhead"), "relay2": ("front", "side")}
 CELLS = 3
 
 
-def features() -> dict:
+def features(variant: str = "relay") -> dict:
     cam = DEFAULT.camera
     image = {"dtype": "image", "shape": (cam.height, cam.width, 3), "names": ["height", "width", "channel"]}
     joints = [f"left_joint{i}" for i in range(1, 8)] + [f"right_joint{i}" for i in range(1, 8)]
     return {
         "observation.state": {"dtype": "float32", "shape": (15,), "names": [*joints, "finger"]},
         "action": {"dtype": "float32", "shape": (15,), "names": [*joints, "open"]},
-        **{f"observation.images.{c}": dict(image) for c in CAMERAS},
+        **{f"observation.images.{c}": dict(image) for c in CAMERAS[variant]},
         # For data verification only. LeRobot does not feed these to a policy (no "observation." prefix).
         "throw.ball": {"dtype": "float32", "shape": (3,), "names": ["landing_x", "landing_y", "flight_time"]},
         "object_position.ball": {"dtype": "float32", "shape": (3,), "names": ["x", "y", "z"]},
@@ -49,10 +54,14 @@ def push_in_cell(seed: int, cell: int) -> np.ndarray:
 _env = _expert = None
 
 
-def _init_worker() -> None:
+def _init_worker(variant: str = "relay") -> None:
     global _env, _expert
-    from .relay_env import RelayEnv
-    from .relay_expert import RelayExpert
+    if variant == "relay2":
+        from .relay2_env import RelayEnv2 as RelayEnv
+        from .relay2_expert import RelayExpert2 as RelayExpert
+    else:
+        from .relay_env import RelayEnv
+        from .relay_expert import RelayExpert
 
     _env = RelayEnv(render=True)
     _expert = RelayExpert(_env)
@@ -66,7 +75,7 @@ def _demonstrate(job: tuple[int, int]) -> dict:
     frames, done, throw = [], False, None
     while not done and not (_env.cycles >= 1 and _expert.returned):
         action = _expert.action().astype(np.float32)
-        frames.append((obs["state"], action, *[obs[c] for c in CAMERAS]))
+        frames.append((obs["state"], action, *[obs[c] for c in _env.CAMERAS]))
         obs, done, _ = _env.step(action)
         if throw is None and _env.landing is not None:
             throw = _env.throw_vector
@@ -83,7 +92,9 @@ def main() -> None:
     parser.add_argument("--first-seed", type=int, default=6000)
     parser.add_argument("--workers", type=int, default=3)
     parser.add_argument("--overwrite", action="store_true")
+    parser.add_argument("--variant", choices=("relay", "relay2"), default="relay")
     args = parser.parse_args()
+    cameras = CAMERAS[args.variant]
 
     from lerobot.datasets.lerobot_dataset import LeRobotDataset
 
@@ -96,12 +107,12 @@ def main() -> None:
     if not (DEMO_SEEDS.start <= args.first_seed and last_seed <= DEMO_SEEDS.stop):
         raise SystemExit(f"Demonstration seeds must stay inside {DEMO_SEEDS}")
     dataset = LeRobotDataset.create(
-        repo_id=f"juggling/{args.name}", fps=DEFAULT.sim.control_hz, features=features(), root=root, robot_type="franka_fr3_duo",
+        repo_id=f"juggling/{args.name}", fps=DEFAULT.sim.control_hz, features=features(args.variant), root=root, robot_type="franka_fr3_duo",
         use_videos=False, image_writer_threads=8,
     )
     start, attempts, seeds = time.time(), 0, []
     pending, next_seed = [int(c) % CELLS**2 for c in balanced_cells(args.episodes)], args.first_seed
-    with mp.get_context("spawn").Pool(args.workers, _init_worker) as pool:
+    with mp.get_context("spawn").Pool(args.workers, _init_worker, (args.variant,)) as pool:
         while pending:
             jobs = [(next_seed + i, cell) for i, cell in enumerate(pending)]
             next_seed += len(jobs)
@@ -113,10 +124,10 @@ def main() -> None:
                 if not episode["success"]:
                     failed.append(cell)
                     continue
-                for state, action, front, overhead in episode["frames"]:
+                for state, action, *images in episode["frames"]:
                     dataset.add_frame({
-                        "observation.state": state, "action": action, "observation.images.front": front, "observation.images.overhead": overhead,
-                        "throw.ball": episode["throw"], "object_position.ball": episode["ball"], "lighting.key_light": episode["light"], "task": TASK,
+                        "observation.state": state, "action": action, **{f"observation.images.{c}": x for c, x in zip(cameras, images)},
+                        "throw.ball": episode["throw"], "object_position.ball": episode["ball"], "lighting.key_light": episode["light"], "task": TASKS[args.variant],
                     })
                 dataset.save_episode()
                 seeds.append(episode["seed"])

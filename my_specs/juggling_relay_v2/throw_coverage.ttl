@@ -1,0 +1,37 @@
+# Throw Coverage axis: where and when a thrown ball arrives. Relay v2: as for Stage 3, except the flight time range,
+# which follows the higher juggling toss (0.45-0.65 s, the Stage 1 range).
+#
+# Each episode's throw is read from the dataset column throw.<name> =
+# [landing_x, landing_y, flight_time]. The landing point is relative to the
+# centre of the catch area (metres); the flight time runs from the release until
+# the ball crosses the height of the waiting cup (seconds). The ranges below are
+# split into numBinsLandingX x numBinsLandingY x numBinsFlightTime cells; every
+# cell needs at least minEpisodesPerCell episodes.
+#
+# Guide: docs/juggling_relay.md
+
+@prefix cp:   <http://taica.course/cp/ontology#> .
+@prefix spec: <http://taica.course/cp/spec/mine#> .
+
+spec:throw_coverage_axis a cp:ThrowCoverageAxis .
+
+# --- BEGIN THROW ---
+spec:throw_coverage_axis cp:hasRequirement spec:ball_throw_requirement .
+
+spec:ball_throw_requirement a cp:ThrowRequirement ;
+    # Must match the dataset column name throw.ball.
+    cp:throwName "ball" ;
+
+    # Landing area. Numbers, e.g. -0.12 (not quoted).
+    cp:landingXMin -0.08 ; cp:landingXMax 0.08 ;
+    cp:landingYMin -0.08 ; cp:landingYMax 0.08 ;
+
+    # Flight time range, e.g. 0.45.
+    cp:flightTimeMin 0.45 ; cp:flightTimeMax 0.65 ;
+
+    # Number of cells along each range. Whole numbers, e.g. 3.
+    cp:numBinsLandingX 3 ; cp:numBinsLandingY 3 ; cp:numBinsFlightTime 1 ;
+
+    # Minimum number of episodes in each cell. Whole number, e.g. 4.
+    cp:minEpisodesPerCell 4 .
+# --- END THROW ---

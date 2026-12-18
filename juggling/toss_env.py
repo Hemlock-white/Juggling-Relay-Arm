@@ -41,7 +41,7 @@ class TossEnv(CatchEnv):
         self.render_images = render
         cam = cfg.camera
         self.renderer = mujoco.Renderer(self.model, cam.height, cam.width) if render else None
-        self._frames = {c: deque(maxlen=max(cam.stack_steps) + 1) for c in CAMERAS}
+        self._frames = {c: deque(maxlen=max(cam.stack_steps) + 1) for c in self.CAMERAS}
         self.cup_ik = CupIK(self.model)
         self.cup_ik.posture = self.cup_home
         hand = {self.model.body(n).id for n in ("toss_hand", "toss_left_finger", "toss_right_finger")}

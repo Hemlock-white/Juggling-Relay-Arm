@@ -34,7 +34,7 @@ VIEWS = {
     "catch": {"front": ((0.45, 0.02, 0.75), 1.95, 180, -8), "top": ((0.40, 0.04, 0.45), 1.6, 180, -89.9)},
     "toss": {"front": ((0.42, 0.04, 0.50), 1.75, 180, -12), "top": ((0.40, 0.02, 0.30), 1.6, 180, -89.9)},
 }
-VIEWS["relay"] = VIEWS["toss"]
+VIEWS["relay"] = VIEWS["relay2"] = VIEWS["toss"]
 
 
 def cameras(task: str, views: list[str]) -> dict:
@@ -112,7 +112,7 @@ def main() -> None:
     parser.add_argument("--out", required=True)
     parser.add_argument("--seeds", type=int, nargs="+", required=True)
     parser.add_argument("--panel", nargs=2, action="append", metavar=("TITLE", "CONTROLLER"), required=True, help="CONTROLLER is expert, still (catch), blind (toss) or a checkpoint directory")
-    parser.add_argument("--task", choices=("catch", "toss", "relay"), default="catch")
+    parser.add_argument("--task", choices=("catch", "toss", "relay", "relay2"), default="catch")
     parser.add_argument("--cycles", type=int, default=3)
     parser.add_argument("--gust", type=float, help="Relay only: largest push (default from the config, 0 = calm).")
     parser.add_argument("--slow", type=int, default=SLOW, help="1 = real time, 2 = half speed")
@@ -121,7 +121,11 @@ def main() -> None:
     args = parser.parse_args()
 
     controllers = [(t, c if c in ("expert", "still", "blind") else ActController(Path(c), args.replan, False)) for t, c in args.panel]
-    if args.task == "relay":
+    relay = args.task in ("relay", "relay2")
+    if args.task == "relay2":
+        from .relay2_env import RelayEnv2 as Env
+        from .relay2_expert import RelayExpert2 as Expert
+    elif args.task == "relay":
         from .relay_env import RelayEnv as Env
         from .relay_expert import RelayExpert as Expert
     elif args.task == "toss":
@@ -132,8 +136,8 @@ def main() -> None:
         from .expert import CatchExpert as Expert
     env = Env(render=True)
     expert = Expert(env)
-    experts = {"still": Expert(env, catch=False)} if args.task == "relay" else {}
-    if args.task == "relay" and args.gust is not None:
+    experts = {"still": Expert(env, catch=False)} if relay else {}
+    if relay and args.gust is not None:
         reset = env.reset
         env.reset = lambda seed: reset(seed, gust=args.gust)
     out = Path(args.out) if Path(args.out).is_absolute() else WORK_DIR / "results" / args.out
