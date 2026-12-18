@@ -134,6 +134,27 @@ class TossPlanConfig:
 
 
 @dataclass(frozen=True)
+class RelayConfig:
+    """Stage 3: toss, catch, tip the ball back into the box, repeat."""
+
+    gust: float = 0.08
+    """A gust pushes the flying ball so that it lands up to this far from the cup's waiting point (each direction)."""
+    gust_after: float = 0.12
+    """Seconds after the release, once the ball has left the hand."""
+    approach: float = 1.6
+    """The toss arm starts from its resting pose, farther from the box than in Stage 2."""
+    tip_point: tuple[float, float, float] = (0.50, -0.17, 0.20)
+    """Where the cup rim is held above the box to tip the ball out."""
+    tip_angle: float = 2.2
+    move: float = 1.0
+    tip: float = 0.5
+    pour: float = 0.6
+    hold: float = 0.5
+    time_limit: float = 60.0
+    cycles_needed: int = 3
+
+
+@dataclass(frozen=True)
 class CameraConfig:
     width: int = 320
     height: int = 240
@@ -162,6 +183,7 @@ class Config:
     expert: ExpertConfig = field(default_factory=ExpertConfig)
     toss: TossConfig = field(default_factory=TossConfig)
     toss_plan: TossPlanConfig = field(default_factory=TossPlanConfig)
+    relay: RelayConfig = field(default_factory=RelayConfig)
 
 
 DEFAULT = Config()
