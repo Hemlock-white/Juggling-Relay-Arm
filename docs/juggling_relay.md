@@ -351,7 +351,8 @@ For c), a camera position that looks into the cup.
 | `juggling/scene.py` (`_add_trough`) | The trough: 10 degree slope, closed top end under the cup, flat pad without side walls at the pick spot |
 | `juggling/relay2_check.py` | Gate check: cycles, toss arc, hand speed, segmentation visibility per camera |
 | `juggling/toss_search.py --variant relay2` | Release pose search with the arc constraints |
-| `my_specs/juggling_relay_v2/` | Copies of the Stage 3 specs: flight time 0.30-0.50 s (0.45-0.65 s in the first try); ball area one cell at the pick spot |
+| `my_specs/juggling_relay_v2/` | Copies of the Stage 3 specs: flight time 0.30-0.50 s (0.45-0.65 s in the first try); ball area 2 x 2 cells where the ball stops (round 2; one cell at the pick spot before) |
+| `juggling/brev/` | The cloud jobs: `pipeline.sh` (setup to training, round 1), `stage2.sh` and `sel_early.sh` (round 1 selection), `pipeline2.sh` and `gate2.sh` (round 2), `gate_merge.py`, `check.sh`, `copyback.sh`, and the traces `diag_*.py` |
 | `juggling/relay2_cameras.py` | Second try: camera candidates, how often each sees the ball, picture sheet |
 | `juggling/relay2_arc_sweep.py` | Second try: which arcs (rise x sideways) the toss arm can throw |
 
@@ -432,3 +433,139 @@ way, and its relay and toss tests pass (9 of 9).
 
 Results in `~/juggling/results/`: `arc_sweep_relay2.json`, `toss_search_relay2.json`, `relay2b_check_5.json` (10 cm),
 `toss_search_relay2_r125.json` and `relay2c_check_5.json` (12.5 cm).
+
+### Training on Brev: rounds 1 and 2 (19 December 2026, evening)
+
+Recording, training and evaluation ran on a Brev cloud instance (GCP g2-standard-16: one NVIDIA L4 with 24 GB, 16
+vCPUs, 64 GB RAM), inside tmux. The laptop only watched the jobs and copied the results back. The job scripts are in
+`juggling/brev/`; times in their logs are UTC. Before this, `stage3-relay` was merged into this branch (b63873c), so
+relay v2 has the Stage 3 second-try tools: catch-practice clips, the 30 selection seeds, `relay_catches.py` and
+compressed video frames.
+
+**Gate.** 30 pushed scripted runs on the selection seeds, run as 15 processes of 2 seeds and merged by
+`brev/gate_merge.py`:
+
+- 30/30 reached 3 cycles.
+- 90 throws: rise 9.9-10.2 cm (median 10.2), sideways 20-38 cm (median 30.5), flight 0.37 s.
+- Measured peak hand speed: 1.95 m/s.
+- `side` saw the ball in all 1,710 flight frames, and some camera saw it in all 25,889 frames while it was out of the
+  cup.
+
+#### Round 1: the Stage 3 recipe
+
+| | |
+|---|---|
+| Dataset `v2_catch` | 50 full cycles and 150 catch clips: 200 episodes, 27,370 frames, recorded in 6 min. Both specs met |
+| Training `act_v2` | 32,000 steps at 6.3 steps/s, 94 min (with selection runs alongside) |
+
+Selection: 30 pushed selection runs per checkpoint, each stopped at 3 cycles.
+
+| Checkpoint | Re-planning after every step | After every 5 steps |
+|---|---|---|
+| 12k | 0/30: 30 failed picks | 0/30: 15 missed catches, 7 failed picks |
+| 16k | 0/30: 30 failed picks | 2/30: 16 failed picks, 5 missed catches |
+| 20k | 0/30: 30 failed picks | 1/30: 11 missed catches, 1 failed pick, 17 runs still going at 60 s |
+| 24k | 0/30: 30 failed picks | 0/30: 16 failed picks, 8 missed catches |
+
+28k and 32k were not run. One run of each kind, traced with `brev/diag_*.py`, shows three causes:
+
+1. **The policy stops where the script stops.** The script brings the hand to rest for an instant at the ready pose,
+   18 cm above the ball, and the first step of any plan made there is almost no motion. Re-planning after every step,
+   the policy stayed there until the 8 s pick limit. Re-planning every 5 steps, the same 16k policy went down and
+   picked the ball up (at 2.8 s; the script at 2.5 s).
+2. **The recordings never showed where the ball really stops.** Every recording started with the ball at the pick
+   spot. After rolling back down the trough, though, the ball stops 3-19 mm short of the end wall and up to 19 mm to
+   the side (16 cycle starts of the script). The policy reached for the pick spot, gripped the ball off-centre and lost
+   it, so only the first cycle went well.
+3. **A lost ball did not end the run.** There is no floor, so a ball pushed over the table's edge falls forever. Those
+   runs went on to 60 s without a failure.
+
+#### Round 2: four fixes
+
+Commits 94186b0 and 5e769fd:
+
+- **Random start.** Episodes start with the ball anywhere in the area where it really stops: x -20 to +5 mm and y 0 to
+  +20 mm from the pick spot (`REST_AREA`). The Object Poses spec now has 2 x 2 cells. Picks happen only in full
+  cycles, so the dataset has 100 of them instead of 50.
+- **No stop above the ball.** The script passes the ready pose already moving down (`plan_toss(..., through_via=True)`).
+- **Lost ball.** A ball below the table top ends the run as "ball fell off the table".
+- **Picked up means lifted.** A ball touching the hand now counts as picked up only once it is 5 cm above the pad.
+  Stage 3's threshold is 0.15 m, but the pad is 0.20 m high. So a ball counted as picked up at the first touch, and a
+  break in the touch while the fingers closed counted as the release: the push and the see-through fingers came at the
+  pad. 4 of the 250 round 2 recordings show this as a 2.5 s "flight".
+
+The gate ran again with these fixes, before and after the last one: 30/30 both times, with the same arcs and
+visibility as above.
+
+| | |
+|---|---|
+| Dataset `v2b_catch` | 100 full cycles and 150 catch clips: 250 episodes, 44,781 frames, recorded in 8.5 min. Both specs met: 9/9 landing cells and 4/4 ball cells. 5 throws do not count towards coverage: 1 landed 0.4 mm outside the area and 4 are the false releases |
+| Training `act_v2b` | 32,000 steps at 6.1 steps/s, 99 min |
+
+Selection: 30 pushed selection runs per checkpoint and re-planning setting, each stopped at 3 cycles.
+
+| Checkpoint | Re-planning after every step | After every 5 steps |
+|---|---|---|
+| 12k | 0/30: 16 failed picks | 0/30: 25 failed picks |
+| **16k** | 2/30: 6 failed picks, 5 missed catches | **4/30**: 12 failed picks, 9 missed catches |
+| 20k | 0/30: 28 failed picks | 1/30: 21 failed picks, 6 missed catches |
+| 24k | 1/30: 25 failed picks | 0/30: 29 failed picks |
+| 28k | 0/30: 30 failed picks | 1/30: 23 failed picks, 4 missed catches |
+| 32k | 0/30: 30 failed picks | 2/30: 20 failed picks, 7 missed catches |
+
+Chosen: 16k, re-planning every 5 steps (most runs reaching 3 cycles).
+
+Evaluation: the same 30 evaluation runs of 60 s as Stage 3 (seeds 10000-10029).
+
+| Controller | Pushes up to 8 cm | Calm |
+|---|---|---|
+| Policy `act_v2b` 16k | **5/30**, mean 1.6 cycles: 13 missed catches, 12 failed picks, 3 left the trough, 2 fell off the table | **6/30**, mean 1.7 cycles: 18 missed catches, 8 failed picks, 2 left the trough, 1 fell off the table |
+| Script | 30/30, mean 8.0 cycles | 30/30, mean 8.0 cycles |
+| Cup held still | 0/30, mean 0.6 cycles: 30 missed catches | 30/30, mean 8.0 cycles (without a push the ball lands in the cup where it waits) |
+
+Catches with pushes (tosses that reached the cup):
+
+| Push | Policy | Cup held still | Script |
+|---|---|---|---|
+| under 4 cm | 8/11 | 7/7 | 47/47 |
+| 4 to 8 cm | 29/35 | 11/28 | 136/136 |
+| over 8 cm | 10/14 | 0/13 | 57/57 |
+| all | 47/60 | 18/48 | 240/240 |
+
+So the round 2 policy does follow pushed throws: it caught 10 of 14 pushes over 8 cm, and the still cup caught none.
+Its main failure is picking the ball up.
+
+Two traced runs show how the picks go wrong:
+
+- At 20k, the hand now goes straight down to within 5 mm of the ball. It then closes the fingers and lifts before they
+  hold the ball, tries again, and finally swings without it.
+- At 12k, it picked the ball up and then stopped at the top of the lift, which is the script's next stop.
+
+The 2 cm spread of the ball across the fingers is about 3 pixels in the 320 x 240 images (computed from the front
+camera's distance and field of view).
+
+**Tried and dropped.** An end wall that takes the ball's speed without a bounce (higher contact priority, damped), so
+that the ball would always stop against it. In 8 scripted runs (3 cycles each) the ball then stopped 12-14 mm short
+instead, sometimes 35 mm.
+
+**Next.**
+
+- A pick spot that leaves the ball in the same place every time, for example a notch.
+- The script also passing its other stops (the top of the lift) without stopping.
+- Running the policy with ACT's temporal ensembling, which averages the overlapping plans so that the arm keeps moving
+  through those stops.
+
+**What came back.** The copy back to the laptop was still running when the instance disappeared (22:28 Taiwan
+time; `brev ls` no longer listed it), so only part of the files came back:
+
+- **Kept:** both datasets (`~/juggling/datasets/v2_catch`, `v2b_catch`), their stores (`~/juggling/stores/`), all of
+  `act_v2`, and `act_v2b` up to 16k (the chosen checkpoint) with its training log (`~/juggling/train/`).
+- **Lost:**
+  - the result files (gate, selection, evaluation, catches, spec checks);
+  - the six videos (`juggling_v2b_calm*.mp4`, `juggling_v2b_pushes*.mp4`; seeds 10000-10001, views video, front and
+    top);
+  - the instance's job logs;
+  - `act_v2b` 20k-32k (their folders hold only `config.json`).
+
+The numbers in this section were read from the jobs' status log while they ran. The job scripts are in
+`juggling/brev/`, so every number can be produced again from the kept datasets and checkpoints.
