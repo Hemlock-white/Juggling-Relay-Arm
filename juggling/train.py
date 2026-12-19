@@ -43,7 +43,7 @@ def _decode(batch: list[bytes]) -> np.ndarray:
 class FrameStore:
     """A whole dataset in GPU memory."""
 
-    def __init__(self, root: Path, device: str, check: int = 200):
+    def __init__(self, root: Path, device: str, check: int = 200, frames_device: str | None = None):
         shards = sorted((root / "data").glob("**/*.parquet"))
         self.cameras = names = cameras(root)
         columns = ["episode_index", "frame_index", "observation.state", "action"]
@@ -51,7 +51,14 @@ class FrameStore:
         # Images go to the GPU a few rows at a time, so the whole dataset is never held in the laptop's shared RAM.
         rows, filled = sum(pq.ParquetFile(s).metadata.num_rows for s in shards), dict.fromkeys(names, 0)
         shape = (rows, DEFAULT.camera.height, DEFAULT.camera.width)
-        self.frames = {c: torch.empty(shape, dtype=torch.uint8, device=device) for c in names}
+        # "png": keep the recorded (already stacked) images compressed in memory and decode each batch; about a fifth of the
+        # memory of the decoded frames, for datasets too big for the GPU and the laptop's shared RAM.
+        self.png = frames_device == "png"
+        self.frames_device = None if self.png else frames_device or device
+        if self.png:
+            self.frames, self._pool = {c: [] for c in names}, ThreadPoolExecutor(max_workers=6)
+        else:
+            self.frames = {c: torch.empty(shape, dtype=torch.uint8, device=self.frames_device) for c in names}
         with ThreadPoolExecutor(max_workers=4) as pool:
             for shard in shards:
                 for table in pq.ParquetFile(shard).iter_batches(batch_size=256, columns=columns + [f"observation.images.{c}" for c in names]):
@@ -60,9 +67,13 @@ class FrameStore:
                         numbers[c].append(np.stack(values) if c in columns[2:] else values)
                     for camera in names:
                         data = [row["bytes"] for row in table.column(f"observation.images.{camera}").to_pylist()]
+                        if self.png:
+                            self.frames[camera].extend(data)
+                            filled[camera] += len(data)
+                            continue
                         for images in pool.map(_decode, [data[i : i + 64] for i in range(0, len(data), 64)]):
                             at = filled[camera]
-                            self.frames[camera][at : at + len(images)] = torch.from_numpy(images[..., 0].copy()).to(device)
+                            self.frames[camera][at : at + len(images)] = torch.from_numpy(images[..., 0].copy()).to(self.frames_device)
                             filled[camera] += len(images)
         merged = {c: np.concatenate(v) for c, v in numbers.items()}
         episode = merged["episode_index"]
@@ -84,8 +95,12 @@ class FrameStore:
         return len(self.episode)
 
     def images(self, index: torch.Tensor, camera: str) -> torch.Tensor:
+        if self.png:
+            rows, data = index.cpu().numpy(), self.frames[camera]
+            parts = self._pool.map(_decode, [[data[i] for i in rows[k : k + 8]] for k in range(0, len(rows), 8)])
+            return torch.from_numpy(np.concatenate(list(parts))).permute(0, 3, 1, 2).to(self.device)
         history = torch.maximum(index[:, None] - self.ages, self.start[index][:, None])
-        return self.frames[camera][history]
+        return self.frames[camera][history.to(self.frames_device)].to(self.device)
 
     def _check_stacking(self, shards: list[Path], n: int) -> None:
         """The images built here must equal the recorded ones."""
@@ -151,6 +166,8 @@ def main() -> None:
     parser.add_argument("--single-image", action="store_true", help="Show only the newest image (motion is not visible).")
     parser.add_argument("--brightness", type=float, default=0.2)
     parser.add_argument("--seed", type=int, default=1000)
+    parser.add_argument("--frames-on", choices=("gpu", "cpu", "png"), default="gpu",
+                        help="cpu: decoded images in the laptop's memory; png: compressed images in memory, decoded per batch (for datasets over about 21,000 frames)")
     args = parser.parse_args()
 
     torch.manual_seed(args.seed)
@@ -159,7 +176,7 @@ def main() -> None:
     root, out = WORK_DIR / "datasets" / args.dataset, WORK_DIR / "train" / args.name
     out.mkdir(parents=True, exist_ok=False)
     start = time.time()
-    store = FrameStore(root, device)
+    store = FrameStore(root, device, frames_device=None if args.frames_on == "gpu" else args.frames_on)
     rng = np.random.default_rng(args.seed)
     held_out = np.sort(rng.choice(store.episodes, max(1, round(VALIDATION_SHARE * store.episodes)), replace=False))
     is_val = torch.isin(store.episode, torch.as_tensor(held_out, device=device))

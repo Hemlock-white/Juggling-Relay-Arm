@@ -234,6 +234,73 @@ With pushes, by how far the push moved the ball (catches / tosses that reached t
 | `juggling/relay_record.py`, `relay_evaluate.py` | Demonstrations and the 60 s evaluation |
 | `my_specs/juggling_relay/` | Throw Coverage (where the push sends the ball) and Object Poses (ball in the box) |
 
+### Second try: more catch practice (19 December 2026)
+
+The first policy's main failure was the catch: 23 of its 56 pushed tosses were missed, and only 3 of 13 pushes over
+8 cm were caught. So the second dataset adds short clips that practise only the catch.
+
+| | |
+|---|---|
+| Dataset `relay_catch` | 50 full cycles as before, plus 150 catch clips. A clip runs from 0.3 s before the release to 0.6 s after the cup starts back, with the push aimed at one of the 8 outer landing cells in turn (the centre cell is already the easiest). 200 episodes, 31,550 frames, recorded in 34 min (205 attempts) |
+| Check | `store.py verify`: all 9 landing cells covered (the centre has 6 episodes, the outer cells 23–25), ball in the box 3 of 3 cells: coverage spec met |
+| Training | Same network and settings as before, on a 32,000-step schedule (the first policy: 20,000). 31,550 frames do not fit on the GPU, so the images stay compressed in the laptop's memory (`train.py --frames-on png`) |
+| Choosing | 30 pushed selection runs per checkpoint (seeds 20000–20029, `relay_evaluate --seeds selection30`), instead of 10 |
+
+![Catch-practice coverage](juggling_results/stage3_catch_practice_coverage.png)
+
+**The training run was cut short.** The laptop ran low on memory twice and the run was stopped, the second time at
+about step 23,500. The last checkpoint is at 20,000 steps, the same number as the first policy, but with the learning
+rate still at about a third of its peak. So the gain below comes from the data, not from longer training.
+
+| Checkpoint | Pushed selection runs reaching 3 cycles | Failures |
+|---|---|---|
+| 8,000 | 0 / 30 | 30 failed picks |
+| 12,000 | 18 / 30 | 5 missed catches, 1 failed pick |
+| 16,000 | 0 / 30 | 25 failed picks, 4 missed catches |
+| **20,000** | **27 / 30** | 2 failed picks, 1 missed catch |
+
+The checkpoints are very uneven: two of them fail the first pick-up from the box almost every time. The 20,000-step
+checkpoint was chosen.
+
+The same 30 evaluation runs of 60 s as before (re-planning after every control step):
+
+| Controller | With pushes: 3 cycles reached | Mean cycles | Calm: 3 cycles reached | Mean cycles |
+|---|---|---|---|---|
+| Script, cup held still | 0 / 30 (0–11%) | 0.6 | 30 / 30 | 6.0 |
+| First policy (Stage 3) | 5 / 30 (7–34%) | 1.1 | 16 / 30 (36–70%) | 3.6 |
+| **Policy with catch practice** | **24 / 30** (63–91%) | 5.2 | **24 / 30** (63–91%) | 5.1 |
+| Script | 30 / 30 (89–100%) | 6.0 | 30 / 30 | 6.0 |
+
+Catches with pushes, by how far the push moved the ball (`python -m juggling.relay_catches`):
+
+| Push | First policy | Policy with catch practice | Cup held still | Script |
+|---|---|---|---|---|
+| under 4 cm | 9/10 | 31/31 | 7/7 | 31/31 |
+| 4 to 8 cm | 21/33 | 89/90 | 12/29 | 110/110 |
+| over 8 cm | 3/13 | 36/36 | 0/13 | 39/39 |
+| all | 33/56 | **156/157** | 19/49 | 180/180 |
+
+- **The catch is solved here:** 156 of 157 pushed tosses caught, including all 36 pushes over 8 cm.
+- **All 12 failed runs are the very first pick-up**, by the same 6 seeds (10004, 10005, 10008, 10021, 10027, 10028)
+  with and without pushes: the hand did not lift the ball within 8 s of the start. Pushes only come after the release,
+  so the two conditions are identical until then. The clips do not include pick-ups, so the pick-up still has only the
+  50 full cycles. In 4 of those 6 runs the ball started 2.8–4.0 cm from the box centre in −x; runs with the ball 4.3–5.7 cm
+  in −x succeeded, so the start position alone does not explain it. Not looked into further.
+- One training run, in simulation only; the result depends on the checkpoint (0 / 30 at 16,000 steps).
+
+Videos: `juggling_stage3_catch_calm.mp4` and `juggling_stage3_catch_pushes.mp4` (also `_front`, `_top`) in
+`final/juggling_results/`.
+
+| File | What it does |
+|---|---|
+| `juggling/relay_record.py --clips 150` | Catch-practice clips added to the full cycles |
+| `juggling/train.py --frames-on png` | Images kept compressed in memory, for datasets that do not fit on the GPU |
+| `juggling/relay_catches.py` | Catches by push distance from the result logs |
+| `juggling/video.py` | Frames now kept compressed in memory (7-15 times smaller, exact): three views of three panels took about 6 GB per seed |
+
+A third version with a sloped trough, a high juggling toss and a new side camera was tried on branch `stage3-relay-v2`;
+its toss could not be planned within the FR3 joint speed limits (see that branch's guide, section 9).
+
 The bounce calibration in `throws.py` and the confidence interval in `evaluate.py` are adapted from Mini PAC-MAN, an
 earlier group course project (ICT PAI, November 2026).
 

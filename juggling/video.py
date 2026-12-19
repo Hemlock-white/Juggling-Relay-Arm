@@ -14,6 +14,7 @@ robot from the far end of the table and "top" looks straight down, with the robo
 from __future__ import annotations
 
 import argparse
+import zlib
 from pathlib import Path
 
 import imageio.v2 as imageio
@@ -60,8 +61,13 @@ def _font(size: int):
         return ImageFont.load_default(size)
 
 
-def film(env: CatchEnv, expert, controller, seed: int, cycles: int = 3, views: dict | None = None) -> tuple[dict[str, list[np.ndarray]], bool]:
-    """Run one controller on one seed and keep a frame per control step from each camera in ``views``."""
+def unpack(shot: bytes) -> np.ndarray:
+    return np.frombuffer(zlib.decompress(shot), np.uint8).reshape(SIZE[1], SIZE[0], 3)
+
+
+def film(env: CatchEnv, expert, controller, seed: int, cycles: int = 3, views: dict | None = None) -> tuple[dict[str, list[bytes]], bool]:
+    """Run one controller on one seed and keep a frame per control step from each camera in ``views``, compressed
+    (``unpack`` gives the image back): raw frames of three panels and three views took about 6 GB per seed."""
     views = views or {"video": "video"}
     renderer = mujoco.Renderer(env.model, SIZE[1], SIZE[0])
     frames = {view: [] for view in views}
@@ -69,7 +75,7 @@ def film(env: CatchEnv, expert, controller, seed: int, cycles: int = 3, views: d
     def shoot() -> None:
         for view, camera in views.items():
             renderer.update_scene(env.data, camera)
-            frames[view].append(renderer.render().copy())
+            frames[view].append(zlib.compress(renderer.render().tobytes(), 1))
 
     obs, done, info = env.reset(seed), False, {"success": False}
     relay = hasattr(env, "cycles")
@@ -154,7 +160,7 @@ def main() -> None:
                     for title, frames, success in clips:
                         shots = frames[view]
                         over = i >= len(shots) - 1
-                        panels.append(label(shots[min(i, len(shots) - 1)], title, ("caught" if success else "missed") if over else ""))
+                        panels.append(label(unpack(shots[min(i, len(shots) - 1)]), title, ("caught" if success else "missed") if over else ""))
                     writer.append_data(np.hstack(panels))
             print(seed, {title: success for title, _, success in clips}, flush=True)
     finally:
