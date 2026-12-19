@@ -1,5 +1,5 @@
-# Throw Coverage axis: where and when a thrown ball arrives. Relay v2: as for Stage 3, except the flight time range,
-# which follows the higher juggling toss (0.45-0.65 s, the Stage 1 range).
+# Throw Coverage axis: where and when a thrown ball arrives. Relay v2: the same ranges as Stage 3 (the toss is a bigger
+# arc, 10 cm up and 30 cm sideways, but its flight time stays about the same).
 #
 # Each episode's throw is read from the dataset column throw.<name> =
 # [landing_x, landing_y, flight_time]. The landing point is relative to the
@@ -27,7 +27,7 @@ spec:ball_throw_requirement a cp:ThrowRequirement ;
     cp:landingYMin -0.08 ; cp:landingYMax 0.08 ;
 
     # Flight time range, e.g. 0.45.
-    cp:flightTimeMin 0.45 ; cp:flightTimeMax 0.65 ;
+    cp:flightTimeMin 0.30 ; cp:flightTimeMax 0.50 ;
 
     # Number of cells along each range. Whole numbers, e.g. 3.
     cp:numBinsLandingX 3 ; cp:numBinsLandingY 3 ; cp:numBinsFlightTime 1 ;

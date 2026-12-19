@@ -23,11 +23,12 @@ from .config import DEFAULT, WORK_DIR, Config, G
 from .toss_plan import GRAVITY, SPEED, Motion, TossArm, plan_toss, release_velocity
 
 VARIANT = os.environ.get("JUGGLING_TOSS_VARIANT", "toss")
-""""toss" (Stage 2) or "relay2" (relay v2: a high juggling arc; set by --variant, read again in every worker)."""
-RISE, SIDEWAYS, FLIGHT = 0.165, 0.36, (0.47, 0.62)
+""""toss" (Stage 2) or "relay2" (relay v2: a juggling arc; set by --variant, read again in every worker)."""
+RISE, SIDEWAYS, FLIGHT = 0.10, 0.30, (0.32, 0.45)
 """Relay v2 only: the ball rises this far above the release (m), travels at least this far sideways (m), and the flight
-time, which follows from the release height, stays in this range (s). The targets are 15 cm, 35 cm and 0.45-0.65 s; the
-extra is margin."""
+time, which follows from the release height, stays in this range (s), inside the Throw Coverage range of 0.30-0.50 s.
+A first try asked for a 15 cm rise, 35 cm sideways and 0.45-0.65 s, which needs a release high above the cup where the
+arm runs out of joint speed; a sweep over rise and sideways distance (docs/juggling_relay.md, section 9) chose these."""
 
 MARGIN = 0.10
 TORQUE = np.array([87.0] * 4 + [12.0] * 3)
@@ -229,7 +230,8 @@ def _search(job: tuple[int, float]) -> list[dict]:
         y = arm.pose(q)[1][:, 1]
         tilt = (np.eye(3) - np.outer(y, y)) @ jr
         a_ub = np.vstack([np.c_[np.diag(1 / SPEED), -np.ones(7)], np.c_[-np.diag(1 / SPEED), -np.ones(7)], np.c_[tilt, np.zeros(3)], np.c_[-tilt, np.zeros(3)]])
-        # Relay v2's high toss needs at least 88% of the joint speed limits at the release, so it gets less margin.
+        # Relay v2's arc is harder on the joints than Stage 2's toss, so the first filter is looser; the full check
+        # (Scorer) still keeps the whole motion within 95% of the joint speed limits.
         turn, share = (2.0, 0.95) if VARIANT == "relay2" else (1.5, 0.85)
         best = linprog(np.r_[np.zeros(7), 1], A_ub=a_ub, b_ub=np.r_[np.zeros(14), turn * np.ones(6)], A_eq=np.c_[jp, np.zeros(3)], b_eq=v, bounds=[(None, None)] * 7 + [(0, None)], method="highs")
         if best.success and best.x[7] < share and (good := score(q, best.x[:7])):

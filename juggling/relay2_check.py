@@ -4,7 +4,8 @@
 
 Each run goes on until 3 cycles are done, a failure, or 60 s. The cameras are checked with segmentation rendering at the
 policy's image size: the ball counts as seen when at least ``--pixels`` of its pixels show. Flight frames run from the
-release until the ball is in the cup (or has fallen past it).
+release until the ball is in the cup (or has fallen past it). The ball needs to be seen only while it is out of the cup:
+once it is caught, the cup arm only has to tip it out, and the policy knows its own arm's position.
 """
 
 from __future__ import annotations
@@ -49,7 +50,7 @@ def main() -> None:
     renderer.enable_segmentation_rendering()
     site, velocity = m.site("toss_tcp").id, np.zeros(6)
     runs, arcs = [], []
-    seen = {"flight": 0, "flight_side": 0, "flight_front": 0, "all": 0, "all_any": 0, "all_side": 0, "all_front": 0}
+    seen = {"flight": 0, "flight_side": 0, "flight_front": 0, "all": 0, "all_any": 0, "all_side": 0, "all_front": 0, "out": 0, "out_any": 0}
     unseen_phases: dict[str, int] = {}
     for seed in seeds(args.seeds):
         env.reset(seed, gust=args.gust)
@@ -63,12 +64,17 @@ def main() -> None:
                 ids = renderer.render()
                 visible[name] = int(((ids[..., 0] == i.ball_geom) & (ids[..., 1] == mujoco.mjtObj.mjOBJ_GEOM)).sum()) >= args.pixels
             flying = env.phase == "flying" and env.in_cup_steps == 0 and (env.landing is None or d.xpos[i.ball_body][2] > env.target[2] - 0.15)
+            # In the cup: caught, or flying into it / tipped out of it and still within its depth.
+            in_cup = env.phase == "caught" or (env.phase in ("flying", "returning") and env._near_cup())
             seen["all"] += 1
             seen["all_any"] += any(visible.values())
             seen["all_side"] += visible["side"]
             seen["all_front"] += visible["front"]
-            if not any(visible.values()):
-                unseen_phases[env.phase] = unseen_phases.get(env.phase, 0) + 1
+            if not in_cup:
+                seen["out"] += 1
+                seen["out_any"] += any(visible.values())
+                if not any(visible.values()):
+                    unseen_phases[env.phase] = unseen_phases.get(env.phase, 0) + 1
             if flying:
                 seen["flight"] += 1
                 seen["flight_side"] += visible["side"]
@@ -102,8 +108,9 @@ def main() -> None:
         "throws": len(arcs),
         "visibility": {
             "side_in_flight": seen["flight_side"] / max(seen["flight"], 1), "front_in_flight": seen["flight_front"] / max(seen["flight"], 1),
+            "any_camera_out_of_cup": seen["out_any"] / max(seen["out"], 1), "out_of_cup_frames": seen["out"],
             "any_camera_all_frames": seen["all_any"] / max(seen["all"], 1), "side_all_frames": seen["all_side"] / max(seen["all"], 1),
-            "frames": seen["all"], "flight_frames": seen["flight"], "frames_unseen_by_phase": unseen_phases, "pixels": args.pixels,
+            "frames": seen["all"], "flight_frames": seen["flight"], "out_of_cup_unseen_by_phase": unseen_phases, "pixels": args.pixels,
         },
     }
     out.write_text(json.dumps({"summary": summary, "runs": runs, "arcs": arcs}, indent=1))

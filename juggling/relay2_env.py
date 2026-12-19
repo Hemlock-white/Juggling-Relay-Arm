@@ -1,8 +1,8 @@
 """Relay v2: the same relay as Stage 3, made to look like juggling.
 
 Three changes from ``relay_env``: a sloped trough replaces the box (the cup tips where it waits and the ball rolls down to
-the pick spot), the toss is a high arc like the Stage 1 throws, and the second camera ("side") looks from the cup arm's
-side. Kept as they were: the push at the release, the fingers the ball passes through for 0.3 s after a push, and no
+the pick spot), the toss is a bigger arc (10 cm up, 30 cm sideways), and the second camera ("side") looks from the front,
+top corner on the cup arm's side. Kept as they were: the push at the release, the fingers the ball passes through for 0.3 s after a push, and no
 pause after the catch.
 """
 
@@ -20,10 +20,15 @@ from .toss_plan import TossArm, plan_toss
 
 RELAY2 = replace(
     DEFAULT,
-    # From ``python -m juggling.toss_search --variant relay2``: a 0.50 s flight that rises at least 16 cm above the release
-    # and travels at least 36 cm sideways. The hand follows the ball only after the release: falling with it for 20 ms
-    # before as well would need about 2.02 m/s, above the FR3's 2 m/s.
-    toss_plan=replace(DEFAULT.toss_plan, flight_time=0.50, window_before=0.0),
+    # From ``python -m juggling.toss_search --variant relay2`` (results/toss_search_relay2.json, best of 33): the ball
+    # rises 10 cm above the release at (0.665, -0.02, 0.642), travels 30 cm sideways to the cup and flies 0.34 s. Planned
+    # peak hand speed 1.95 m/s, at most 84% of the joint speed limits. The hand follows the ball only after the release.
+    toss_plan=replace(
+        DEFAULT.toss_plan, flight_time=0.3405, window_before=0.0,
+        q_release=(1.1272, 0.9249, -1.5067, -1.0595, 0.6145, 1.4937, -0.3813),
+        release_rates=(-0.3661, -0.2350, 0.9629, 1.7513, 3.7058, 2.2988, 0.7747),
+        q_ready=(1.3844, 1.1089, -1.7898, -1.8814, 0.1978, 1.8037, -0.7137),
+    ),
     relay=replace(DEFAULT.relay, tip_point=(0.0, 0.0, 0.0), move=0.4, pour=0.4),
 )
 

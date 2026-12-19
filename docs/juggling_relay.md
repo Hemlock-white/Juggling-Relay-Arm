@@ -284,7 +284,69 @@ For c), a camera position that looks into the cup.
 | `juggling/scene.py` (`_add_trough`) | The trough: 10 degree slope, closed top end under the cup, flat pad without side walls at the pick spot |
 | `juggling/relay2_check.py` | Gate check: cycles, toss arc, hand speed, segmentation visibility per camera |
 | `juggling/toss_search.py --variant relay2` | Release pose search with the arc constraints |
-| `my_specs/juggling_relay_v2/` | Copies of the Stage 3 specs: flight time 0.45-0.65 s; ball area one cell at the pick spot |
+| `my_specs/juggling_relay_v2/` | Copies of the Stage 3 specs: flight time 0.30-0.50 s (0.45-0.65 s in the first try); ball area one cell at the pick spot |
+| `juggling/relay2_cameras.py` | Second try: camera candidates, how often each sees the ball, picture sheet |
+| `juggling/relay2_arc_sweep.py` | Second try: which arcs (rise x sideways) the toss arm can throw |
 
 Camera names now come from the environment (`RelayEnv2.CAMERAS = ("front", "side")`), the dataset (training) and the
 checkpoint (evaluation), so Stage 1-3 datasets and checkpoints keep `overhead`. Results: `~/juggling/results/relay2_trial_oldtoss_5b.json`.
+
+### Second try: a corner camera and a smaller arc (19 December 2026, afternoon)
+
+Three changes to the first try:
+
+- The `side` camera moves to the front, top corner on the cup arm's side (the viewer's right, facing the robots).
+- The ball needs to be seen only while it is out of the cup. Once it is caught, the cup arm only has to tip it out, and
+  the policy knows its own arm's position.
+- The toss is a smaller arc that the arm can throw.
+
+**Camera.** Four candidates over one pushed scripted run (seed 20000, Stage 3 toss, 3 cycles; `relay2_cameras.py`).
+Each cell is the share of frames in which the camera sees the ball:
+
+| Camera (position -> target, fovy) | Trough / pad (507 frames) | Held (315) | Flight (45) | In the cup (174) |
+|---|---|---|---|---|
+| A: Stage 3 side camera, left: (0.62, -1.45, 1.30) -> (0.58, 0.02, 0.32), 48 | 100% | 98% | 7% (the toss arm is in the way) | 21% |
+| B: first-try `side`, right, high: (0.66, 1.00, 1.90) -> (0.62, 0.02, 0.50), 55 | 87% | 82% | 100% | 56% |
+| C: A mirrored to the right: (0.62, 1.45, 1.30) -> (0.58, -0.02, 0.32), 48 | 12% (the cup arm is in the way) | 59% | 100% | 11% |
+| **D: front, top, right corner: (1.55, 1.15, 1.45) -> (0.60, 0.00, 0.45), 50** | **100%** | **100%** | **100%** | 11% |
+
+D is now `side`. Picture sheet: `final/juggling_results/relay2_camera_candidates.png` (outside the repository).
+
+**Arc.** `relay2_arc_sweep.py` sampled release poses for 90 s per arc, with the flight time left free. Each cell gives:
+
+- the number of poses that pass the full check (within 95% of the joint speed limits);
+- in brackets, how many of those stay within 85%;
+- the planned peak hand speed of the best pose.
+
+| Rise above the release | 25 cm sideways | 30 cm | 35 cm |
+|---|---|---|---|
+| 8 cm | 10 (3), 1.90 m/s | 11 (2), 2.00 m/s | 20 (8), 2.11 m/s |
+| 10 cm | 12 (5), 2.09 m/s | 7 (2), 1.95 m/s | 14 (3), 1.98 m/s |
+| 12 cm | 6 (1), 2.25 m/s | 10 (5), 2.22 m/s | 7 (1), 2.30 m/s |
+| 14 cm | 2 (1), 2.22-2.34 m/s | 2 (0) | 2 (0) |
+
+All usable releases are 0.61-0.75 m high (the cup waits at 0.55 m) and fly 0.31-0.41 s. A longer flight needs a
+higher release, and there the arm runs out of joint speed. The chosen arc is a **10 cm rise and at least 30 cm
+sideways**, with flight time 0.32-0.45 s (`RISE, SIDEWAYS, FLIGHT` in `toss_search.py`).
+
+**Toss search** (240 s with 3 workers, then 6 refinements): 33 usable poses. The best is stored in `RELAY2`:
+
+- release at (0.665, -0.02, 0.642), flight 0.34 s;
+- planned peak hand speed 1.95 m/s;
+- at most 84% of the joint speed limits.
+
+**Check** (`relay2_check.py`, 5 pushed selection runs, seeds 20000-20004, pushes up to 8 cm; script, not a policy):
+
+| | Relay v2, second try | Stage 3 toss (first try, same scene) |
+|---|---|---|
+| Runs reaching 3 cycles | 5/5, in 20.4-21.3 s | 5/5 |
+| Rise above where the ball leaves the fingers | 7.6 cm | 7.7 cm |
+| Sideways, release to landing (with pushes) | 20-38 cm, median 29.8 | 15-32 cm, median 23.1 |
+| Flight time | 0.32 s | 0.36 s |
+| Measured peak hand speed | 1.82 m/s | 2.20 m/s |
+| `side` sees the ball in flight | 100% of 243 frames | 100% of 270 (camera B) |
+| Some camera sees the ball while it is out of the cup | 100% of 4,308 frames | not measured |
+
+The ball leaves the fingers 2.2 cm above the planned release point, about 18 ms late: the measured flight, 0.322 s, is
+18 ms shorter than the planned 0.340 s. It is already slowing by then, so it rises 7.6 cm, not 10. The top of the arc is where planned: 0.740 m, against 0.742 m. Results:
+`~/juggling/results/arc_sweep_relay2.json`, `toss_search_relay2.json` and `relay2b_check_5.json`.

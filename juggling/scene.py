@@ -168,8 +168,9 @@ def build_spec(cfg: Config = DEFAULT, task: str = "catch") -> mujoco.MjSpec:
         grip.ctrlrange, grip.forcerange = [-0.04, 0.04], [-2 * cfg.toss.grip_force, 2 * cfg.toss.grip_force]
         _add_camera(world, "front", position=[2.15, 0.0, 1.25], target=[0.55, 0.0, 0.45], fovy=44)
         if task == "relay2":
-            # On the cup arm's side and high enough to look past it: sees the whole flight and the pick spot.
-            _add_camera(world, "side", position=[0.66, 1.00, 1.90], target=[0.62, 0.02, 0.50], fovy=55)
+            # The front, top corner on the cup arm's side (the viewer's right, facing the robots): sees the flight, the
+            # trough and the gripper without either arm in the way.
+            _add_camera(world, "side", position=[1.55, 1.15, 1.45], target=[0.60, 0.00, 0.45], fovy=50)
         elif task == "relay":
             _add_camera(world, "overhead", position=[0.62, -1.45, 1.30], target=[0.58, 0.02, 0.32], fovy=48)
         else:
