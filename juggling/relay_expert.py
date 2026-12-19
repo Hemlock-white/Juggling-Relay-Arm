@@ -17,6 +17,9 @@ from .toss_plan import Quintic, Table, TossArm, plan_toss
 
 
 class RelayExpert:
+    GRASP_FROM_READY = False
+    """Stage 3 finds the grasp from the arm's current pose."""
+
     def __init__(self, env: RelayEnv, practice: int = 2, catch: bool = True):
         self.env, self.practice, self.catch = env, practice, catch
         self.arm, self.cfg = TossArm(env.model), relay_plan_config(env.cfg)
@@ -44,7 +47,8 @@ class RelayExpert:
                     break
                 aim[:2] -= miss
         # Out of the resting pose through the ready pose above the box, clear of the cup.
-        self.motion = plan_toss(self.arm, start, ball, aim, self.cfg, via=np.array(self.cfg.toss_plan.q_ready))
+        ready = np.array(self.cfg.toss_plan.q_ready)
+        self.motion = plan_toss(self.arm, start, ball, aim, self.cfg, via=ready, grasp_from=ready if self.GRASP_FROM_READY else None)
         self.release_at = self.motion.start_of("release") + self.cfg.toss_plan.window_before
         self.cup_ref = None
         self.return_motion = None

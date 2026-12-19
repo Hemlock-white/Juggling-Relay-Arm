@@ -156,15 +156,18 @@ def swing(arm: TossArm, cfg: Config, q_release: np.ndarray, rates: np.ndarray, v
     return speed_up, window, brake
 
 
-def plan_toss(arm: TossArm, start: np.ndarray, ball: np.ndarray, target: np.ndarray, cfg: Config = DEFAULT, via: np.ndarray | None = None) -> Motion:
-    """``target`` is where the ball should cross the target height. ``via``: a pose to pass through on the way to the ball."""
+def plan_toss(arm: TossArm, start: np.ndarray, ball: np.ndarray, target: np.ndarray, cfg: Config = DEFAULT, via: np.ndarray | None = None,
+              grasp_from: np.ndarray | None = None) -> Motion:
+    """``target`` is where the ball should cross the target height. ``via``: a pose to pass through on the way to the ball.
+    ``grasp_from``: the pose the grasp search starts from (default ``start``)."""
     p = cfg.toss_plan
     q_release, nominal_rates = np.array(p.q_release), np.array(p.release_rates)
     velocity = release_velocity(arm.pose(q_release)[0], target, p.flight_time)
     rates = arm.joint_rates(q_release, velocity, nominal_rates)
     speed_up, window, brake = swing(arm, cfg, q_release, rates, velocity)
-    q_grasp = arm.grasp(ball, start)
-    q_above = arm.grasp(ball + [0, 0, p.approach_height], start)
+    seed = start if grasp_from is None else grasp_from
+    q_grasp = arm.grasp(ball, seed)
+    q_above = arm.grasp(ball + [0, 0, p.approach_height], seed)
     if q_grasp is None or q_above is None:
         raise RuntimeError(f"The toss arm cannot reach the ball at {np.round(ball, 3)}")
     rest = lambda q: (q, np.zeros(7), np.zeros(7))  # noqa: E731

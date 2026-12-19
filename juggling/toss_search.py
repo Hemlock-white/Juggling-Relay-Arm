@@ -24,11 +24,13 @@ from .toss_plan import GRAVITY, SPEED, Motion, TossArm, plan_toss, release_veloc
 
 VARIANT = os.environ.get("JUGGLING_TOSS_VARIANT", "toss")
 """"toss" (Stage 2) or "relay2" (relay v2: a juggling arc; set by --variant, read again in every worker)."""
-RISE, SIDEWAYS, FLIGHT = 0.10, 0.30, (0.32, 0.45)
+RISE, SIDEWAYS, FLIGHT = 0.125, 0.30, (0.32, 0.45)
 """Relay v2 only: the ball rises this far above the release (m), travels at least this far sideways (m), and the flight
 time, which follows from the release height, stays in this range (s), inside the Throw Coverage range of 0.30-0.50 s.
 A first try asked for a 15 cm rise, 35 cm sideways and 0.45-0.65 s, which needs a release high above the cup where the
-arm runs out of joint speed; a sweep over rise and sideways distance (docs/juggling_relay.md, section 9) chose these."""
+arm runs out of joint speed; a sweep over rise and sideways distance (docs/juggling_relay.md, section 9) chose 10 cm and
+30 cm. The ball then left the fingers about 18 ms late and rose only 7.6 cm above that point, so the planned rise is now
+12.5 cm, for about 10 cm seen."""
 
 MARGIN = 0.10
 TORQUE = np.array([87.0] * 4 + [12.0] * 3)
@@ -247,7 +249,11 @@ def main() -> None:
     parser.add_argument("--refine-jobs", type=int, default=6, help="How many of the best poses to refine.")
     parser.add_argument("--start-from", type=Path, help="JSON list of poses ({q, rates}) to refine as well.")
     parser.add_argument("--variant", choices=("toss", "relay2"), default="toss")
+    parser.add_argument("--out", help="File name in results/ (default: toss_search.json or toss_search_<variant>.json).")
     args = parser.parse_args()
+    out = WORK_DIR / "results" / (args.out or ("toss_search.json" if args.variant == "toss" else f"toss_search_{args.variant}.json"))
+    if args.out and out.exists():
+        raise SystemExit(f"{out} exists; choose another --out")
     os.environ["JUGGLING_TOSS_VARIANT"] = args.variant  # the spawned workers read it when they import this module
     with mp.get_context("spawn").Pool(args.workers) as pool:
         found = [f for part in pool.map(_search, [(k, args.seconds) for k in range(args.workers)]) for f in part]
@@ -260,7 +266,6 @@ def main() -> None:
             raise SystemExit("No usable pose found")
         jobs = [(k, args.refine_seconds, found[k % len(found)]) for k in range(args.refine_jobs)]
         found = sorted(pool.map(_refine, jobs, chunksize=1), key=cost)
-    out = WORK_DIR / "results" / ("toss_search.json" if args.variant == "toss" else f"toss_search_{args.variant}.json")
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(found, indent=1))
     print(f"Best saved to {out}")

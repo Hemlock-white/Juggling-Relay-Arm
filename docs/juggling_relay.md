@@ -329,24 +329,39 @@ All usable releases are 0.61-0.75 m high (the cup waits at 0.55 m) and fly 0.31-
 higher release, and there the arm runs out of joint speed. The chosen arc is a **10 cm rise and at least 30 cm
 sideways**, with flight time 0.32-0.45 s (`RISE, SIDEWAYS, FLIGHT` in `toss_search.py`).
 
-**Toss search** (240 s with 3 workers, then 6 refinements): 33 usable poses. The best is stored in `RELAY2`:
+**Toss search for a planned 10 cm rise** (240 s with 3 workers, then 6 refinements): 33 usable poses. The best one:
 
 - release at (0.665, -0.02, 0.642), flight 0.34 s;
 - planned peak hand speed 1.95 m/s;
 - at most 84% of the joint speed limits.
 
+In the check below, its ball left the fingers 2.2 cm above the planned release point, about 18 ms late: the measured
+flight, 0.322 s, is 18 ms shorter than the planned 0.340 s. The ball was already slowing by then, so it rose only 7.6 cm
+above the fingers, no higher than with the Stage 3 toss. The top of its arc was where planned: 0.740 m, against 0.742 m.
+
+**Toss search for a planned 12.5 cm rise**, for about 10 cm as seen (same settings, `--out
+toss_search_relay2_r125.json`): 22 usable poses. The best one is stored in `RELAY2`:
+
+- release at (0.69, -0.017, 0.675), flight 0.39 s;
+- planned peak hand speed 2.05 m/s;
+- at most 95% of the joint speed limits.
+
+The first check with it stopped at once: from the arm's resting pose after this toss, the grasp search got stuck ("The
+toss arm cannot reach the ball"). The v2 script now starts the grasp search from the ready pose, which the arm passes
+through anyway and from which the toss search checks the grasp (`RelayExpert2.GRASP_FROM_READY`). Stage 3 keeps the old
+way, and its relay and toss tests pass (9 of 9).
+
 **Check** (`relay2_check.py`, 5 pushed selection runs, seeds 20000-20004, pushes up to 8 cm; script, not a policy):
 
-| | Relay v2, second try | Stage 3 toss (first try, same scene) |
-|---|---|---|
-| Runs reaching 3 cycles | 5/5, in 20.4-21.3 s | 5/5 |
-| Rise above where the ball leaves the fingers | 7.6 cm | 7.7 cm |
-| Sideways, release to landing (with pushes) | 20-38 cm, median 29.8 | 15-32 cm, median 23.1 |
-| Flight time | 0.32 s | 0.36 s |
-| Measured peak hand speed | 1.82 m/s | 2.20 m/s |
-| `side` sees the ball in flight | 100% of 243 frames | 100% of 270 (camera B) |
-| Some camera sees the ball while it is out of the cup | 100% of 4,308 frames | not measured |
+| | Planned rise 12.5 cm (now) | Planned rise 10 cm | Stage 3 toss (first try, same scene) |
+|---|---|---|---|
+| Runs reaching 3 cycles | 5/5, in 20.5-21.0 s | 5/5, in 20.4-21.3 s | 5/5 |
+| Rise above where the ball leaves the fingers | 9.9-10.2 cm | 7.6 cm | 7.7 cm |
+| Sideways, release to landing (with pushes) | 20-38 cm, median 30.1 | 20-38 cm, median 29.8 | 15-32 cm, median 23.1 |
+| Flight time | 0.37 s | 0.32 s | 0.36 s |
+| Measured peak hand speed | 1.95 m/s | 1.82 m/s | 2.20 m/s |
+| `side` sees the ball in flight | 100% of 285 frames | 100% of 243 | 100% of 270 (camera B) |
+| Some camera sees the ball while it is out of the cup | 100% of 4,330 frames | 100% of 4,308 | not measured |
 
-The ball leaves the fingers 2.2 cm above the planned release point, about 18 ms late: the measured flight, 0.322 s, is
-18 ms shorter than the planned 0.340 s. It is already slowing by then, so it rises 7.6 cm, not 10. The top of the arc is where planned: 0.740 m, against 0.742 m. Results:
-`~/juggling/results/arc_sweep_relay2.json`, `toss_search_relay2.json` and `relay2b_check_5.json`.
+Results in `~/juggling/results/`: `arc_sweep_relay2.json`, `toss_search_relay2.json`, `relay2b_check_5.json` (10 cm),
+`toss_search_relay2_r125.json` and `relay2c_check_5.json` (12.5 cm).

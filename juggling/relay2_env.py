@@ -1,7 +1,7 @@
 """Relay v2: the same relay as Stage 3, made to look like juggling.
 
 Three changes from ``relay_env``: a sloped trough replaces the box (the cup tips where it waits and the ball rolls down to
-the pick spot), the toss is a bigger arc (10 cm up, 30 cm sideways), and the second camera ("side") looks from the front,
+the pick spot), the toss is a bigger arc (about 10 cm up, 30 cm sideways), and the second camera ("side") looks from the front,
 top corner on the cup arm's side. Kept as they were: the push at the release, the fingers the ball passes through for 0.3 s after a push, and no
 pause after the catch.
 """
@@ -20,14 +20,15 @@ from .toss_plan import TossArm, plan_toss
 
 RELAY2 = replace(
     DEFAULT,
-    # From ``python -m juggling.toss_search --variant relay2`` (results/toss_search_relay2.json, best of 33): the ball
-    # rises 10 cm above the release at (0.665, -0.02, 0.642), travels 30 cm sideways to the cup and flies 0.34 s. Planned
-    # peak hand speed 1.95 m/s, at most 84% of the joint speed limits. The hand follows the ball only after the release.
+    # From ``python -m juggling.toss_search --variant relay2 --out toss_search_relay2_r125.json`` (best of 22): the ball
+    # rises 12.5 cm above the planned release at (0.69, -0.017, 0.675), travels 30 cm sideways to the cup and flies
+    # 0.39 s. Planned peak hand speed 2.05 m/s, at most 95% of the joint speed limits. The hand follows the ball only after
+    # the release. (The 10 cm pose before it, from toss_search_relay2.json, gave a rise of only 7.6 cm as seen.)
     toss_plan=replace(
-        DEFAULT.toss_plan, flight_time=0.3405, window_before=0.0,
-        q_release=(1.1272, 0.9249, -1.5067, -1.0595, 0.6145, 1.4937, -0.3813),
-        release_rates=(-0.3661, -0.2350, 0.9629, 1.7513, 3.7058, 2.2988, 0.7747),
-        q_ready=(1.3844, 1.1089, -1.7898, -1.8814, 0.1978, 1.8037, -0.7137),
+        DEFAULT.toss_plan, flight_time=0.3856, window_before=0.0,
+        q_release=(-2.2421, -0.7156, 1.9757, -0.9762, 0.7683, 1.5617, -0.4428),
+        release_rates=(-0.3587, -0.5065, 1.2990, 1.5531, 3.7724, 2.7619, 0.2961),
+        q_ready=(-1.7047, -0.8707, 1.4311, -1.8853, -0.0435, 1.8206, -0.5325),
     ),
     relay=replace(DEFAULT.relay, tip_point=(0.0, 0.0, 0.0), move=0.4, pour=0.4),
 )
