@@ -1,5 +1,6 @@
-# Object Poses axis for relay v2: where the ball lies when a cycle starts. With the trough it always rolls to the same
-# pick spot against the end wall, so the area is one cell around that spot (Stage 3 had three places along the box wall).
+# Object Poses axis for relay v2: where the ball lies when a cycle starts. After rolling down the trough it stops up to
+# about 2 cm short of the end wall and 2 cm to the side, so each episode starts with the ball somewhere in that area
+# (relay2_env.REST_AREA), split into 2 x 2 cells. (Round 1 had one cell: the ball always started at the pick spot.)
 #
 # Both are recorded by juggling/toss_record.py as object_position.ball and object_position.cup (metres, world frame;
 # the first frame of each episode counts). The course's existing axis is used as it is.
@@ -22,10 +23,10 @@ spec:ball a cp:TaskObject ;
 
 spec:ball_area a cp:AreaConfiguration ;
     cp:hasCoverageGrid spec:ball_grid ;
-    cp:areaXMin 0.63 ; cp:areaXMax 0.67 ;
-    cp:areaYMin -0.20 ; cp:areaYMax -0.16 .
+    cp:areaXMin 0.63 ; cp:areaXMax 0.655 ;
+    cp:areaYMin -0.18 ; cp:areaYMax -0.16 .
 
 spec:ball_grid a cp:CoverageGrid ;
-    cp:numCellW 1 ; cp:numCellH 1 .
+    cp:numCellW 2 ; cp:numCellH 2 .
 # --- END OBJECT ---
 

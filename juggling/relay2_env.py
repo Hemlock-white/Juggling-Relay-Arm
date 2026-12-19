@@ -34,8 +34,15 @@ RELAY2 = replace(
 )
 
 
+REST_AREA = ((-0.02, 0.005), (0.0, 0.02))
+"""Where an episode's ball starts, relative to the pick spot (x and y ranges, m). After rolling back down the trough the
+ball stops up to 19 mm short of the end wall and up to 19 mm to the side (16 cycle starts of the script, 19 December), so
+the first cycle starts anywhere in this area too, and the recordings show picks from all of it. (Round 1 always started
+at the pick spot itself, and its policy could not pick up a ball anywhere else.)"""
+
+
 def pick_spot(cfg: Config) -> np.ndarray:
-    """Where the ball comes to rest: against the trough's end wall."""
+    """The ball resting against the trough's end wall."""
     t, r = cfg.trough, cfg.ball.radius
     return np.array([t.x, t.y_end + r, pad_height(cfg) + r + 1e-4])
 
@@ -63,8 +70,15 @@ class RelayEnv2(RelayEnv):
         self.box_high = np.array([t.x + t.width / 2 + 0.01, t.y_pad + 0.02])
         self.pad_z = pad_height(cfg)
 
+    def reset(self, seed: int, ball_x: float | None = None, gust: float | None = None, first_push: np.ndarray | None = None) -> dict:
+        # Its own random stream, so that each seed's light, joint noise and pushes stay as they were.
+        rng = np.random.default_rng([seed, 2])
+        (x0, x1), (y0, y1) = REST_AREA
+        self.rest_offset = np.array([rng.uniform(x0, x1), rng.uniform(y0, y1), 0.0])
+        return super().reset(seed, ball_x, gust, first_push)
+
     def ball_rest(self) -> np.ndarray:
-        return pick_spot(self.cfg)
+        return pick_spot(self.cfg) + getattr(self, "rest_offset", 0.0)
 
     def _track_cycle(self) -> None:
         d, i, dt = self.data, self.ids, self.cfg.sim.control_dt
@@ -86,5 +100,7 @@ class RelayEnv2(RelayEnv):
                 self._new_cycle()
         if ball[2] < 0.06 and speed < 0.05:  # on the table: it left the trough or never reached it
             self.failure = {"box": "ball left the trough", "held": "dropped the ball", "flying": "missed the catch"}.get(self.phase, "ball fell out of the trough")
+        elif ball[2] < -0.05:  # over the table's edge: there is no floor, so without this the run would go on to 60 s
+            self.failure = "ball fell off the table"
         if self.phase == "box" and self.time > 0 and self._stalled():
             self.failure = "failed pick"

@@ -157,9 +157,11 @@ def swing(arm: TossArm, cfg: Config, q_release: np.ndarray, rates: np.ndarray, v
 
 
 def plan_toss(arm: TossArm, start: np.ndarray, ball: np.ndarray, target: np.ndarray, cfg: Config = DEFAULT, via: np.ndarray | None = None,
-              grasp_from: np.ndarray | None = None) -> Motion:
+              grasp_from: np.ndarray | None = None, through_via: bool = False) -> Motion:
     """``target`` is where the ball should cross the target height. ``via``: a pose to pass through on the way to the ball.
-    ``grasp_from``: the pose the grasp search starts from (default ``start``)."""
+    ``grasp_from``: the pose the grasp search starts from (default ``start``). ``through_via``: do not stop at ``via``
+    but pass it already moving on towards the ball (a policy that re-plans after every step can stall where the arm
+    stops)."""
     p = cfg.toss_plan
     q_release, nominal_rates = np.array(p.q_release), np.array(p.release_rates)
     velocity = release_velocity(arm.pose(q_release)[0], target, p.flight_time)
@@ -175,7 +177,9 @@ def plan_toss(arm: TossArm, start: np.ndarray, ball: np.ndarray, target: np.ndar
     if via is None:
         approach = [("approach", Quintic(p.approach, rest(start), rest(q_above)), True)]
     else:
-        approach = [("leave", Quintic(p.approach / 2, rest(start), rest(via)), True), ("approach", Quintic(p.approach / 2, rest(via), rest(q_above)), True)]
+        # Through the via pose at the average speed of the second half, or stopping there.
+        at_via = (via, (q_above - via) / (p.approach / 2), np.zeros(7)) if through_via else rest(via)
+        approach = [("leave", Quintic(p.approach / 2, rest(start), at_via), True), ("approach", Quintic(p.approach / 2, at_via, rest(q_above)), True)]
     return Motion([
         *approach,
         ("lower", Quintic(p.lower, rest(q_above), rest(q_grasp)), True),

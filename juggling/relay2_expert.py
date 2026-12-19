@@ -14,6 +14,9 @@ class RelayExpert2(RelayExpert):
     GRASP_FROM_READY = True
     """Find the grasp from the ready pose, as the toss search checks it: from the resting pose after the 12.5 cm toss, the
     grasp search gets stuck."""
+    THROUGH_READY = True
+    """Pass the ready pose (above the ball) without stopping: the round 1 policy, re-planning after every step, stopped
+    there and never went down to the ball."""
 
     def __init__(self, env: RelayEnv2, practice: int = 2, catch: bool = True):
         super().__init__(env, practice, catch)
