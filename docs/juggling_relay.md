@@ -298,8 +298,9 @@ Videos: `juggling_stage3_catch_calm.mp4` and `juggling_stage3_catch_pushes.mp4` 
 | `juggling/relay_catches.py` | Catches by push distance from the result logs |
 | `juggling/video.py` | Frames now kept compressed in memory (7-15 times smaller, exact): three views of three panels took about 6 GB per seed |
 
-A third version with a sloped trough, a high juggling toss and a new side camera was tried on branch `stage3-relay-v2`;
-its toss could not be planned within the FR3 joint speed limits (see that branch's guide, section 9).
+A third version with a sloped trough, a high juggling toss and a new side camera was tried on branch `stage3-relay-v2`.
+Its first toss could not be planned within the FR3 joint speed limits; a smaller arc (10 cm up, 30 cm sideways) works
+by script, but its policy is not finished (section 9).
 
 The bounce calibration in `throws.py` and the confidence interval in `evaluate.py` are adapted from Mini PAC-MAN, an
 earlier group course project (ICT PAI, November 2026).
@@ -352,7 +353,7 @@ For c), a camera position that looks into the cup.
 | `juggling/relay2_check.py` | Gate check: cycles, toss arc, hand speed, segmentation visibility per camera |
 | `juggling/toss_search.py --variant relay2` | Release pose search with the arc constraints |
 | `my_specs/juggling_relay_v2/` | Copies of the Stage 3 specs: flight time 0.30-0.50 s (0.45-0.65 s in the first try); ball area 2 x 2 cells where the ball stops (round 2; one cell at the pick spot before) |
-| `juggling/brev/` | The cloud jobs: `pipeline.sh` (setup to training, round 1), `stage2.sh` and `sel_early.sh` (round 1 selection), `pipeline2.sh` and `gate2.sh` (round 2), `gate_merge.py`, `check.sh`, `copyback.sh`, and the traces `diag_*.py` |
+| `juggling/brev/` | The cloud jobs: `pipeline.sh` (setup to training, round 1), `stage2.sh` and `sel_early.sh` (round 1 selection), `pipeline2.sh` and `gate2.sh` (round 2), `gate_merge.py`, `check.sh`, `copyback.sh`, and the traces `diag_*.py`. The laptop re-run of the lost files: `laptop_rerun.sh`, `laptop_gate.sh`, and the rendering checks `render_diff.py`, `action_diff.py`, `numerics_diff.py` |
 | `juggling/relay2_cameras.py` | Second try: camera candidates, how often each sees the ball, picture sheet |
 | `juggling/relay2_arc_sweep.py` | Second try: which arcs (rise x sideways) the toss arm can throw |
 
@@ -569,3 +570,54 @@ time; `brev ls` no longer listed it), so only part of the files came back:
 
 The numbers in this section were read from the jobs' status log while they ran. The job scripts are in
 `juggling/brev/`, so every number can be produced again from the kept datasets and checkpoints.
+
+#### The lost files, made again on the laptop (20 December 2026, night)
+
+The evaluation, catches, spec check, gate and videos were run again on the laptop from the kept 16k checkpoint
+(re-planning every 5 steps), with the commands of `brev/pipeline2.sh` and 6 processes instead of 14
+(`brev/laptop_rerun.sh`, `brev/laptop_gate.sh`). The files are in `~/juggling/results/` under the old names:
+`v2b_{act,expert,still}_gust{0.08,0}.json(l)`, `v2b_catches.txt`, `v2b_catch_verify.json`, `v2b2_gate.json` and
+`juggling_v2b_{calm,pushes}{,_front,_top}.mp4`.
+
+| Controller | Pushes, cloud | Pushes, laptop | Calm, cloud | Calm, laptop |
+|---|---|---|---|---|
+| Policy `act_v2b` 16k | 5/30, mean 1.6 cycles | **0/30** (0-11%), mean 0.7: 22 failed picks (8 first, 14 later), 6 missed catches, 1 left the trough | 6/30, mean 1.7 cycles | **4/30** (5-30%), mean 0.9: 20 failed picks (7 first, 13 later), 7 missed catches, 1 left the trough |
+| Script | 30/30, mean 8.0 | 30/30, mean 8.0 | 30/30, mean 8.0 | 30/30, mean 8.0 |
+| Cup held still | 0/30, mean 0.6: 30 missed catches | 0/30, mean 0.6: 30 missed catches | 30/30, mean 8.0 | 30/30, mean 8.0 |
+
+Catches with pushes on the laptop: policy 22/28 (under 4 cm 3/3, 4 to 8 cm 15/19, over 8 cm 4/6); cup held still
+18/48 and script 240/240, the same as on the cloud. The spec check gave the same result as on the cloud: 9/9 landing
+cells (the centre has 12 episodes, the others 28-30), 4/4 ball cells, and the same 5 throws not counted.
+The gate (`v2b2_gate.json`, 30 pushed scripted runs, current code) came out exactly as on the cloud: 30/30 reached
+3 cycles; 90 throws rose 9.9-10.2 cm (median 10.2), went 20-38 cm sideways (median 30.5) and flew 0.37 s; peak hand
+speed 1.95 m/s; `side` saw the ball in all 1,710 flight frames, and some camera in all 25,899 frames while it was out of
+the cup. So even the segmentation counts are the same with the laptop's renderer. The gate took 40 min with 6
+processes (about 6.5 min per run, mostly the segmentation rendering).
+
+The videos show seeds 10000 and 10001, and the policy fails both, calm and with pushes. In the evaluation, those runs
+ended the same way with and without pushes: on seed 10000 one cycle and then a failed second pick, on seed 10001 a
+failed first pick.
+
+**Why the policy does worse on the laptop.** Everything that does not look at the camera images came out exactly the
+same: the script and the still cup in all four evaluations, and their catches. The policy still catches as well (22 of
+28 tosses that reached the cup, against 47 of 60 on the cloud), but many more of its picks fail. The images are what
+changed: the training images were drawn on the cloud's NVIDIA L4, while the laptop draws through WSL's d3d12 layer.
+
+- **Same state, two pictures** (`brev/render_diff.py`, first frame of episodes 0-3): the robot state is identical, but
+  3.5-5.7% of the pixels differ, 0.35-0.40% by more than 8 grey levels (at most 104 of 255). The differences sit along
+  the robot's edges and in faint shading on the floor (`results/render_diff.json`, `render_diff_front.png`, `_side.png`).
+- **Same moment, two plans** (`brev/action_diff.py`, episodes 0, 2, 4 and 6, every 10 frames through the pick, 64
+  plans): from the laptop's picture, the toss arm's planned joint targets differ by 0.0005-0.020 rad (median 0.003),
+  and the gripper command by up to 0.19 while it closes. It never crossed the open/close line in these plans
+  (`results/action_diff.json`).
+- **Arithmetic alone** (`brev/numerics_diff.py`: the same recorded inputs, laptop GPU against CPU): at most 0.0003 rad
+  and 0.03, about ten times less (`results/numerics_cuda.npy`, `numerics_cpu.npy`).
+
+`action_diff.py` and `numerics_diff.py` ran as scratch copies that wrote their output elsewhere; the files were then
+copied into `results/`. The copies in `brev/` differ from them only in where they write.
+
+So with the laptop's pictures every plan is slightly off, and the pick, with its few millimetres of room, is where that
+shows. This is the same kind of gap as between simulation and a real camera, only much smaller: the policy has learnt
+the exact look of its training images. Stages 1-3 recorded and evaluated on the laptop, so they did not meet it. The
+cloud numbers above remain the result for round 2, because they are measured with the renderer the policy was trained
+on; their files are lost. The laptop numbers have their files and show how fragile the pick is.
