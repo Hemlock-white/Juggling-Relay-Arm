@@ -740,3 +740,28 @@ The trial (`relay3_trial`, 12 episodes of all four kinds) gave the frame counts 
 72 x 356 + 18 x 1031 + 162 x 147 + 150 x 67 = 78,000 frames (round 2: 44,781) and 288 pick-ups (round 2: 100). That is
 12 GB of images on the GPU (training keeps only the newest grey frame of each camera), so training keeps them there. Pick
 clips have no throw: `throw.ball` is NaN, which the Throw Coverage check now skips (it was an error).
+
+#### Round 3 on the cloud (20 December 2026)
+
+Instance: GCP g2-standard-16 (one NVIDIA L4, 16 vCPUs, 64 GB RAM). The job started from commit b463075; the Throw
+Coverage fix (68be746) was copied over before the second spec check (tests on that code: 30 passed). The job
+is `brev/pipeline3.sh v2c 7200` in tmux; `brev/hf_sync.py` uploads every result file, log, video and checkpoint to the
+private repo as it is written, and the dataset after its spec check. Times below are the instance's (UTC).
+
+**Gate** (`v2c_gate.json`, 30 pushed selection runs, the ball anywhere in the pick area): **30/30** reached 3 cycles. 90
+throws rose 9.9 cm, went 20-38 cm sideways (median 30.4) and flew 0.37 s; peak hand speed 1.91 m/s. `side` and `front`
+both saw the ball in all 1,710 flight frames, and some camera saw it in all 25,884 frames while it was out of the cup. The
+arms came to rest only where the table of rests above says (toss arm: at the start, at the ball for at most 0.58 s, after
+the throw; cup arm: at the catch for at most 0.22 s, tipped for at most 0.18 s, at its waiting point).
+
+**Recording** (`v2c_catch`): 402 episodes, **77,596 frames** (planned about 78,000): 72 full cycles, 18 three-cycle
+episodes, 162 pick clips, 150 catch clips, from 421 attempts in 14.8 min.
+
+**Spec check.** The first check (`v2c_catch_verify.json`) failed: 9/9 landing cells were covered, but the Throw Coverage
+rule still asked every episode for a throw, and the 162 pick clips have none by design (162 violations). An episode
+whose throw is NaN is now marked `cp:withoutThrow` and the rule leaves it out (commit 68be746; an episode that is simply
+missing its throw still fails). Checked again from a new store (`v2c_catch_b`, `v2c_catch_verify_b.json`): **both specs
+met**. Landing cells: 27-31 episodes each, the centre 10 (the catch clips aim at the outer cells). Ball cells: 39-49
+episodes each (at least 20 asked). Figures: `results/v2c_landing_coverage.png`, `v2c_ball_coverage.png`.
+
+**Training** (`act_v2c`): 32,000 steps, checkpoints every 4,000, images on the GPU (15.3 GB in use), 5.3 steps/s.

@@ -19,7 +19,8 @@ from huggingface_hub import CommitOperationAdd, HfApi
 
 MODEL = DATASET = "Physical-AI-G3-2026-Fall/juggling-v2-round3-work"
 HOME = Path.home()
-J, R, TRAIN, DATA, STORES = HOME / "jobs", HOME / "juggling/results", HOME / "juggling/train", HOME / "juggling/datasets", HOME / "Juggling-Relay-Arm/stores"
+J, R, TRAIN, DATA = HOME / "jobs", HOME / "juggling/results", HOME / "juggling/train", HOME / "juggling/datasets"
+STORES = sorted(HOME.glob("Juggling-Relay-Arm*/stores"))  # round 3's checkout and round 4's
 LEDGER = J / "hf_uploaded.json"
 ROUND = ("v2c", "v2d")
 
@@ -49,7 +50,7 @@ def candidates() -> dict[str, list[tuple[Path, str]]]:
             model.append((f, f"jobs/{f.name}"))
     for flag in J.glob("upload_*"):
         name = flag.name.removeprefix("upload_")
-        for root, prefix in ((DATA / name, f"datasets/{name}"), (STORES / name, f"stores/{name}")):
+        for root, prefix in ((DATA / name, f"datasets/{name}"), *((s / name, f"stores/{name}") for s in STORES)):
             dataset += [(f, f"{prefix}/{f.relative_to(root)}") for f in root.rglob("*") if f.is_file()]
     return {"model": model, "dataset": dataset}
 

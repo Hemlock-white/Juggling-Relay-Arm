@@ -34,6 +34,10 @@ RELAY2 = replace(
         # joint 4 then needed up to 108% of its speed limit), and the lift starts as the fingers reach the ball (0.46 s
         # after they start closing, relay3_measure.json) instead of holding still until 0.5 s.
         leave=1.0, close=0.48,
+        # Round 4: the lift takes 1.0 s instead of 0.5 s, so it starts gently. The round 3 policy started lifting 0.1-0.2 s
+        # before the fingers held the ball and closed them above it; with this lift such a start raises the hand by
+        # about 0.5 cm instead of 2.5 cm (docs section 9, round 4).
+        lift=1.0,
     ),
     relay=replace(DEFAULT.relay, tip_point=(0.0, 0.0, 0.0), move=0.4, pour=0.4),
 )

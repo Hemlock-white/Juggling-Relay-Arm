@@ -186,10 +186,11 @@ def plan_toss(arm: TossArm, start: np.ndarray, ball: np.ndarray, target: np.ndar
     rest = lambda q: (q, np.zeros(7), np.zeros(7))  # noqa: E731
     if continuous:
         down = (q_grasp - q_above) / p.lower  # the average speed of the descent, kept while passing above the ball
+        lift = p.lower if p.lift is None else p.lift
         q0, v0, a0 = window(0.0)
         v_pass = WINDUP_PASS * v0
         q_pass = q0 - 0.5 * p.speed_up * (v0 + (0 if KEEP_WINDUP_POSE else v_pass))
-        above_down, above_up = (q_above, down, np.zeros(7)), (q_above, -down, np.zeros(7))
+        above_down, above_up = (q_above, down, np.zeros(7)), (q_above, (q_above - q_grasp) / lift, np.zeros(7))
         if via is None:
             approach = [("approach", Quintic(p.approach, rest(start), above_down), True)]
         else:
@@ -200,7 +201,7 @@ def plan_toss(arm: TossArm, start: np.ndarray, ball: np.ndarray, target: np.ndar
             *approach,
             ("lower", Quintic(p.lower, above_down, rest(q_grasp)), True),
             ("close", _still(q_grasp, p.close), False),
-            ("lift", Quintic(p.lower, rest(q_grasp), above_up), False),
+            ("lift", Quintic(lift, rest(q_grasp), above_up), False),
             ("wind up", Quintic(p.wind_up, above_up, (q_pass, v_pass, np.zeros(7))), False),
             ("swing", Quintic(p.speed_up, (q_pass, v_pass, np.zeros(7)), (q0, v0, a0)), False),
             ("release", window, True),

@@ -2,12 +2,13 @@
 # Relay v2 round 3 (prefix v2c) or round 4 (v2d) on the instance: gate, record, check, train, choose checkpoint and
 # re-planning, evaluate, pick attempts per ball cell, film. Every file is uploaded by hf_sync.py as it is written.
 #   tmux new -d -s r3 'bash ~/Juggling-Relay-Arm/juggling/brev/pipeline3.sh v2c 7200'
+#   tmux new -d -s r4 'bash ~/Juggling-Relay-Arm-r4/juggling/brev/pipeline3.sh v2d 7700'   (round 4, its own checkout)
 # A finished stage leaves ~/jobs/<prefix>_done_<stage>, so a rerun goes on from the stage that stopped.
 set -uo pipefail
 P=${1:-v2c}; FIRST_SEED=${2:-7200}
 FULL=72; THREE=18; PICK=162; CATCH=150
 J=~/jobs; R=~/juggling/results; T=~/juggling/train/act_$P/checkpoints; W=15
-cd ~/Juggling-Relay-Arm && . ~/juggling/.venv/bin/activate && . juggling/env.sh
+cd "$(dirname "$(readlink -f "$0")")/../.." && . ~/juggling/.venv/bin/activate && . juggling/env.sh  # the repository this script is in
 export PYTHONPATH="$PWD:$PWD/packages/data_verification/src"
 SPECS="--spec my_specs/juggling_relay_v2/throw_coverage.ttl --spec my_specs/juggling_relay_v2/object_pose.ttl"
 mark() { echo "$(date +%H:%M:%S) $P $*" | tee -a $J/status.txt; }

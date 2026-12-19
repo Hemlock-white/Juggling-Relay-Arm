@@ -133,6 +133,8 @@ class TossPlanConfig:
     wind_up: float = 1.0
     leave: float | None = None
     """With a pose to pass on the way to the ball: the time to reach it (default half of ``approach``)."""
+    lift: float | None = None
+    """Continuous pick-up: the time from the ball up to the pose above it (default ``lower``)."""
 
 
 @dataclass(frozen=True)
