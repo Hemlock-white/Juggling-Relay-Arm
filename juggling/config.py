@@ -131,6 +131,8 @@ class TossPlanConfig:
     approach_height: float = 0.08
     close: float = 0.5
     wind_up: float = 1.0
+    leave: float | None = None
+    """With a pose to pass on the way to the ball: the time to reach it (default half of ``approach``)."""
 
 
 @dataclass(frozen=True)
@@ -166,13 +168,17 @@ class TroughConfig:
     """Inner face of the closed top end, just past where a tipped ball drops."""
     y_pad: float = -0.14
     """The slope ends here; the flat pad runs from here to the end wall."""
-    y_end: float = -0.20
-    """Inner face of the end wall; the ball comes to rest against it."""
+    y_end: float = -0.23
+    """Inner face of the end wall. Round 3 moved it from -0.20 to -0.23 m: the flat pad is now 9 cm long, so the ball can lie
+    anywhere over 5 cm along it, clear of the slope's side walls."""
     floor_top: float = 0.255
     """Floor height at the top end."""
     slope: float = 0.17
     """Radians, about 10 degrees."""
     width: float = 0.05
+    pad_half_width: float = 0.07
+    """Half the width of the flat pad and the end wall (round 3: 14 cm, was 8.2 cm), so that a ball anywhere in the pick
+    area and the open fingers around it stay on the pad."""
     wall: float = 0.006
     wall_height: float = 0.035
     end_height: float = 0.022

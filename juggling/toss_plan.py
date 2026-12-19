@@ -156,12 +156,23 @@ def swing(arm: TossArm, cfg: Config, q_release: np.ndarray, rates: np.ndarray, v
     return speed_up, window, brake
 
 
+WINDUP_PASS = 0.3
+"""Continuous pick-up: the arm passes the wind-up pose already moving into the swing, at this share of the joint speeds
+it has when the swing reaches the release."""
+KEEP_WINDUP_POSE = True
+"""Pass the same wind-up pose as the toss with stops (True), or one moved back so that the swing's average speed stays
+as it was (False)."""
+
+
 def plan_toss(arm: TossArm, start: np.ndarray, ball: np.ndarray, target: np.ndarray, cfg: Config = DEFAULT, via: np.ndarray | None = None,
-              grasp_from: np.ndarray | None = None, through_via: bool = False) -> Motion:
+              grasp_from: np.ndarray | None = None, through_via: bool = False, continuous: bool = False) -> Motion:
     """``target`` is where the ball should cross the target height. ``via``: a pose to pass through on the way to the ball.
     ``grasp_from``: the pose the grasp search starts from (default ``start``). ``through_via``: do not stop at ``via``
     but pass it already moving on towards the ball (a policy that re-plans after every step can stall where the arm
-    stops)."""
+    stops). ``continuous`` (relay v2 round 3): the pick-up is one motion. The arm passes the pose above the ball already
+    moving down, comes to rest only at the ball while the fingers close (the finger joints move, so the policy sees the
+    pause and its end), lifts straight up without stopping and passes the wind-up pose already moving into the swing.
+    Without it, the arm also stops above the ball, at the top of the lift and at the wind-up pose."""
     p = cfg.toss_plan
     q_release, nominal_rates = np.array(p.q_release), np.array(p.release_rates)
     velocity = release_velocity(arm.pose(q_release)[0], target, p.flight_time)
@@ -173,13 +184,36 @@ def plan_toss(arm: TossArm, start: np.ndarray, ball: np.ndarray, target: np.ndar
     if q_grasp is None or q_above is None:
         raise RuntimeError(f"The toss arm cannot reach the ball at {np.round(ball, 3)}")
     rest = lambda q: (q, np.zeros(7), np.zeros(7))  # noqa: E731
+    if continuous:
+        down = (q_grasp - q_above) / p.lower  # the average speed of the descent, kept while passing above the ball
+        q0, v0, a0 = window(0.0)
+        v_pass = WINDUP_PASS * v0
+        q_pass = q0 - 0.5 * p.speed_up * (v0 + (0 if KEEP_WINDUP_POSE else v_pass))
+        above_down, above_up = (q_above, down, np.zeros(7)), (q_above, -down, np.zeros(7))
+        if via is None:
+            approach = [("approach", Quintic(p.approach, rest(start), above_down), True)]
+        else:
+            leave = p.approach / 2 if p.leave is None else p.leave
+            at_via = (via, (q_above - via) / (p.approach - leave), np.zeros(7)) if through_via else rest(via)
+            approach = [("leave", Quintic(leave, rest(start), at_via), True), ("approach", Quintic(p.approach - leave, at_via, above_down), True)]
+        return Motion([
+            *approach,
+            ("lower", Quintic(p.lower, above_down, rest(q_grasp)), True),
+            ("close", _still(q_grasp, p.close), False),
+            ("lift", Quintic(p.lower, rest(q_grasp), above_up), False),
+            ("wind up", Quintic(p.wind_up, above_up, (q_pass, v_pass, np.zeros(7))), False),
+            ("swing", Quintic(p.speed_up, (q_pass, v_pass, np.zeros(7)), (q0, v0, a0)), False),
+            ("release", window, True),
+            ("brake", brake, True),
+        ])
     q_windup = speed_up(0.0)[0]
     if via is None:
         approach = [("approach", Quintic(p.approach, rest(start), rest(q_above)), True)]
     else:
-        # Through the via pose at the average speed of the second half, or stopping there.
-        at_via = (via, (q_above - via) / (p.approach / 2), np.zeros(7)) if through_via else rest(via)
-        approach = [("leave", Quintic(p.approach / 2, rest(start), at_via), True), ("approach", Quintic(p.approach / 2, at_via, rest(q_above)), True)]
+        # Through the via pose at the average speed of the second part, or stopping there.
+        leave = p.approach / 2 if p.leave is None else p.leave
+        at_via = (via, (q_above - via) / (p.approach - leave), np.zeros(7)) if through_via else rest(via)
+        approach = [("leave", Quintic(leave, rest(start), at_via), True), ("approach", Quintic(p.approach - leave, at_via, rest(q_above)), True)]
     return Motion([
         *approach,
         ("lower", Quintic(p.lower, rest(q_above), rest(q_grasp)), True),

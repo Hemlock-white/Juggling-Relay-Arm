@@ -23,6 +23,38 @@ from .config import DEFAULT, WORK_DIR
 from .relay2_env import RELAY2, RelayEnv2
 from .relay2_expert import RelayExpert2
 
+GEOM = int(mujoco.mjtObj.mjOBJ_GEOM)  # as an int: comparing an image with the enum itself goes pixel by pixel in Python, ~80 ms
+
+REST_SPEED = 0.05
+"""rad/s: an arm counts as standing still while all its joints are slower than this (rests of at least 2 control steps)."""
+
+
+def rest_label(arm: str, env: RelayEnv2, expert: RelayExpert2) -> str:
+    """What the script is doing when an arm comes to rest."""
+    if arm == "toss arm":
+        t = env.time - expert.t0
+        if t >= expert.motion.duration - 1e-9:
+            return "after the throw, waiting for the next cycle"
+        k = int(np.searchsorted(expert.motion.starts, t, side="right")) - 1
+        return f"in '{expert.motion.segments[min(max(k, 0), len(expert.motion.segments) - 1)][0]}'" + (" (cycle start)" if t < 0.02 else "")
+    if expert.return_motion is not None and not expert.returned:
+        if env.phase == "caught" and expert.pour_held > 0:
+            return "tipped, ball still in the cup"
+        t, ends = env.time - expert.return_t0, np.cumsum([s.duration for s in expert.return_motion])
+        k = int(np.searchsorted(ends, t))
+        return ("back at its waiting point, about to tip", "tipped, about to tip back", "tipped back, waiting for the next throw")[min(k, 2)]
+    return {"box": "waiting while the toss arm picks", "held": "waiting while the toss arm throws", "flying": "at the catch",
+            "caught": "holding the caught ball", "returning": "back at its waiting point"}.get(env.phase, env.phase)
+
+
+def add_rest(rests: dict, arm: str, start: float, label: str, end: float) -> None:
+    if end - start < 0.04 - 1e-9:
+        return
+    r = rests[arm].setdefault(label, {"count": 0, "total_s": 0.0, "max_s": 0.0})
+    r["count"] += 1
+    r["total_s"] = round(r["total_s"] + end - start, 3)
+    r["max_s"] = round(max(r["max_s"], end - start), 3)
+
 
 def seeds(text: str) -> list[int]:
     a, _, b = text.partition("-")
@@ -52,17 +84,27 @@ def main() -> None:
     runs, arcs = [], []
     seen = {"flight": 0, "flight_side": 0, "flight_front": 0, "all": 0, "all_any": 0, "all_side": 0, "all_front": 0, "out": 0, "out_any": 0}
     unseen_phases: dict[str, int] = {}
+    rests: dict[str, dict[str, dict]] = {"toss arm": {}, "cup arm": {}}
     for seed in seeds(args.seeds):
         env.reset(seed, gust=args.gust)
         expert.reset()
         done, peak, cycle = False, 0.0, None
         apex = release = None
+        resting = {"toss arm": None, "cup arm": None}
         while not done and env.cycles < args.cycles:
+            # Where does each arm stand still (all joints under 0.05 rad/s), and what is the script doing then?
+            for arm, v in (("toss arm", d.qvel[i.right_v]), ("cup arm", d.qvel[i.left_v])):
+                if np.abs(v).max() < REST_SPEED:
+                    if resting[arm] is None:
+                        resting[arm] = (env.time, rest_label(arm, env, expert))
+                elif resting[arm] is not None:
+                    add_rest(rests, arm, *resting[arm], env.time)
+                    resting[arm] = None
             visible = {}
             for name in env.CAMERAS:
                 renderer.update_scene(d, name)
                 ids = renderer.render()
-                visible[name] = int(((ids[..., 0] == i.ball_geom) & (ids[..., 1] == mujoco.mjtObj.mjOBJ_GEOM)).sum()) >= args.pixels
+                visible[name] = int(((ids[..., 0] == i.ball_geom) & (ids[..., 1] == GEOM)).sum()) >= args.pixels
             flying = env.phase == "flying" and env.in_cup_steps == 0 and (env.landing is None or d.xpos[i.ball_body][2] > env.target[2] - 0.15)
             # In the cup: caught, or flying into it / tipped out of it and still within its depth.
             in_cup = env.phase == "caught" or (env.phase in ("flying", "returning") and env._near_cup())
@@ -97,6 +139,9 @@ def main() -> None:
             mujoco.mj_objectVelocity(m, d, mujoco.mjtObj.mjOBJ_SITE, site, velocity, 0)
             peak = max(peak, float(np.linalg.norm(velocity[3:])))
             _, done, _ = env.step(expert.action())
+        for arm, r in resting.items():
+            if r is not None:
+                add_rest(rests, arm, *r, env.time)
         runs.append({"seed": seed, "cycles": env.cycles, "failure": env.failure, "time": round(env.time, 2), "peak_hand_speed": peak})
         print(runs[-1], flush=True)
     a = {k: np.array([x[k] for x in arcs]) for k in ("rise", "sideways", "flight_time")}
@@ -112,6 +157,7 @@ def main() -> None:
             "any_camera_all_frames": seen["all_any"] / max(seen["all"], 1), "side_all_frames": seen["all_side"] / max(seen["all"], 1),
             "frames": seen["all"], "flight_frames": seen["flight"], "out_of_cup_unseen_by_phase": unseen_phases, "pixels": args.pixels,
         },
+        "rests": rests,
     }
     out.write_text(json.dumps({"summary": summary, "runs": runs, "arcs": arcs}, indent=1))
     print(json.dumps(summary, indent=1))

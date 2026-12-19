@@ -100,8 +100,8 @@ def _add_trough(world, cfg: Config) -> None:
                   pos=[0, t.y_top + t.wall / 2, t.floor_top + (t.wall_height + 0.02) / 2 - 0.01], **common)
     # The flat pad and the end wall.
     pad = t.y_pad - t.y_end
-    body.add_geom(name="trough_pad", size=[half + 0.01, pad / 2 + 0.01, thick / 2], pos=[0, t.y_end + pad / 2 - 0.004, z_pad - thick / 2], **common)
-    body.add_geom(name="trough_end", size=[half + 0.01, t.wall / 2, t.end_height / 2], pos=[0, t.y_end - t.wall / 2, z_pad + t.end_height / 2], **common)
+    body.add_geom(name="trough_pad", size=[t.pad_half_width, pad / 2 + 0.01, thick / 2], pos=[0, t.y_end + pad / 2 - 0.004, z_pad - thick / 2], **common)
+    body.add_geom(name="trough_end", size=[t.pad_half_width, t.wall / 2, t.end_height / 2], pos=[0, t.y_end - t.wall / 2, z_pad + t.end_height / 2], **common)
     # Two posts down to the table (looks only).
     for name, y, top in (("post_a", t.y_top - 0.05, t.floor_top - 0.05 * math.tan(s)), ("post_b", t.y_end + 0.03, z_pad)):
         body.add_geom(name=f"trough_{name}", type=mujoco.mjtGeom.mjGEOM_CYLINDER, size=[0.012, (top - thick) / 2, 0], pos=[0, y, (top - thick) / 2],
@@ -166,7 +166,12 @@ def build_spec(cfg: Config = DEFAULT, task: str = "catch") -> mujoco.MjSpec:
         stiffness = 5000.0
         grip.gainprm[0], grip.biasprm[1], grip.biasprm[2] = stiffness, -stiffness, -100.0
         grip.ctrlrange, grip.forcerange = [-0.04, 0.04], [-2 * cfg.toss.grip_force, 2 * cfg.toss.grip_force]
-        _add_camera(world, "front", position=[2.15, 0.0, 1.25], target=[0.55, 0.0, 0.45], fovy=44)
+        if task == "relay2":
+            # Round 3: front-top (candidate F of relay2_cameras.py --set front-top): 58 degrees down at the pick area from
+            # 1.6 m, narrow, so the pad, the flight and the cup fill the image; 3.0-3.5 px/cm at the pad instead of 1.0-1.6.
+            _add_camera(world, "front", position=[1.45, 0.10, 1.59], target=[0.65, 0.10, 0.44], fovy=24.5)
+        else:
+            _add_camera(world, "front", position=[2.15, 0.0, 1.25], target=[0.55, 0.0, 0.45], fovy=44)
         if task == "relay2":
             # The front, top corner on the cup arm's side (the viewer's right, facing the robots): sees the flight, the
             # trough and the gripper without either arm in the way.

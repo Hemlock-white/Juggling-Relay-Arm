@@ -356,6 +356,10 @@ For c), a camera position that looks into the cup.
 | `juggling/brev/` | The cloud jobs: `pipeline.sh` (setup to training, round 1), `stage2.sh` and `sel_early.sh` (round 1 selection), `pipeline2.sh` and `gate2.sh` (round 2), `gate_merge.py`, `check.sh`, `copyback.sh`, and the traces `diag_*.py`. The laptop re-run of the lost files: `laptop_rerun.sh`, `laptop_gate.sh`, and the rendering checks `render_diff.py`, `action_diff.py`, `numerics_diff.py` |
 | `juggling/relay2_cameras.py` | Second try: camera candidates, how often each sees the ball, picture sheet |
 | `juggling/relay2_arc_sweep.py` | Second try: which arcs (rise x sideways) the toss arm can throw |
+| `juggling/relay3_measure.py` | Round 3: where rolled balls stop, when the fingers reach the ball, joint speeds of the planned pick-up over the pick area, script picks per cell |
+| `juggling/relay_picks.py` | Round 3: every pick attempt of an evaluation as a rollout log, for `store.py compare` per ball cell |
+| `juggling/brev/pipeline3.sh`, `hf_sync.py` | Round 3 (and 4) cloud job; uploads every file to the private Hugging Face repos as it is written |
+| `tests/test_relay2_round3.py` | Round 3: the pick-up rests only while the fingers close, joint speeds within 95% over the pick area, cell starts |
 
 Camera names now come from the environment (`RelayEnv2.CAMERAS = ("front", "side")`), the dataset (training) and the
 checkpoint (evaluation), so Stage 1-3 datasets and checkpoints keep `overhead`. Results: `~/juggling/results/relay2_trial_oldtoss_5b.json`.
@@ -621,3 +625,118 @@ shows. This is the same kind of gap as between simulation and a real camera, onl
 the exact look of its training images. Stages 1-3 recorded and evaluated on the laptop, so they did not meet it. The
 cloud numbers above remain the result for round 2, because they are measured with the renderer the policy was trained
 on; their files are lost. The laptop numbers have their files and show how fragile the pick is.
+
+### Round 3: a pick area, pick practice, a pick-up without stops, a front-top camera (20 December 2026, night)
+
+Rounds 1 and 2 failed at the pick-up. The reasoning for round 3 is in the report draft (section 6.8): the ball's
+position barely varied (2 x 2 cm, about 3 pixels), the script's pick-up stopped where nothing the policy sees says when
+to go on, and the front camera showed the pad at 1.0-1.6 pixels per cm. Round 3 changes these three. The arc (12.5 cm
+plan), the push, the lost-ball rule, the 5 cm pick-up rule and the landing-cell spec stay as in round 2. Everything that
+renders or simulates ran on the cloud instance; the files are in `~/juggling/results/` (and in the private Hugging Face
+repo `Physical-AI-G3-2026-Fall/juggling-v2-round3-work`).
+
+**The pick area.** The flat end of the trough is now 9 cm long (end wall at y = -0.23 m instead of -0.20 m, so the pick
+spot, a ball against the end wall, is at (0.65, -0.21, 0.20)) and 14 cm wide instead of 8.2 cm. Where rolled balls stop
+(`relay3_measure.py`: 30 pushed scripted runs of 60 s, seeds 30000-30029, the ball at the start of every cycle after the
+first):
+
+| Measurement | Stops | Across (x) | Along the pad, from the end wall (y) |
+|---|---|---|---|
+| `relay3_measure_b.json` | 239 | -3.49 to +2.46 cm | 0.16 to 2.16 cm (median 0.74) |
+| `relay3_measure.json` (first run, see "Two bugs") | 199 | -3.3 to +3.4 cm | 0.15 to 2.4 cm (median 0.74) |
+
+So the area (`relay2_env.REST_AREA`) is x -3.5 to +3.5 cm and y 0 to +5 cm from the pick spot: it contains every measured
+stop, and it reaches 2.6 cm further along the pad than any, so that the ball's place varies by several centimetres both
+ways. Episodes start with the ball anywhere in it. The Object Poses spec covers it with 3 x 3 cells (x 0.615-0.685,
+y -0.21 to -0.16), at least 20 episodes per cell. With the ball in each cell, the script lifted it in 27 of 27 single
+picks (3 per cell, `relay3_measure_b.json`).
+
+**No stops in the pick-up.** The rule from now on: the script may pause only where whatever ends the pause is visible
+to the policy. `plan_toss(..., continuous=True)` (relay v2 only):
+
+- The arm passes the pose 8 cm above the ball already moving down, and comes to rest only at the ball while the fingers
+  close. The fingers reach the ball 0.46 s after they start closing (all 269 picks of `relay3_measure_b.json`), so the
+  lift now starts at 0.48 s instead of after a fixed 0.5 s.
+- It lifts straight up without stopping and passes the wind-up pose moving into the swing, at 30% of the joint speeds it
+  has at the release. It passes the same wind-up pose as before: a pose moved back so that the swing keeps its average
+  speed hid the ball in the hand (below).
+- The cup no longer holds its tipped pose for a fixed 0.4 s; it tips back as soon as the ball has dropped out (at most
+  1.5 s).
+- Joint speeds: the move from the resting pose to the ready pose needed 102-107% of joint 4's limit in round 2's plan
+  (`relay3_measure.json`, the plan with stops). It now gets 1.0 of the 1.6 s to the ball instead of 0.8 s, and the whole
+  planned motion stays within 85.2% of the limits over the area (`relay3_measure_b.json`, 5 x 5 balls, both plans).
+
+The wind-up pass, 5 pushed scripted runs each (3 cycles, 15 throws; `relay3_check_5_pass*.json`, `_keep*.json`):
+
+| Wind-up | Rise | Some camera sees the ball out of the cup | Joint speed share | Toss arm at rest at the wind-up |
+|---|---|---|---|---|
+| Stop there (round 2) | 9.9-10.2 cm | 100% | 0.85 | 15 times, up to 0.08 s |
+| Pass at 30%, pose moved back | 8.9-10.2 cm | 96.7% (142 frames in the hand unseen) | 0.85 | no |
+| Pass at 80% / 100%, moved back | 9.7-10.2 / 9.9 cm | 91.3% / 93.6% | 1.00 / 1.13 | no |
+| **Pass at 30%, same pose** | **9.9 cm** | **100%** | **0.85** | **no** |
+| Pass at 20% / 45%, same pose | 10.2 / 9.9 cm | 100% | 0.85 | no |
+
+Where the arms still come to rest (all joints under 0.05 rad/s for at least 2 control steps), from the 5-run check
+below (`relay3_check_5b.json`), and what ends each rest:
+
+| Arm | Where | Count, longest | Ends when (visible to the policy) |
+|---|---|---|---|
+| Toss | at the start of an episode | 5, 0.04 s | the arm starts at once (cup at its waiting point, ball still) |
+| Toss | at the ball: end of the descent, fingers closing | 15, 0.58 s | the finger joints stop on the ball |
+| Toss | after the throw, waiting for the next cycle | 15, 2.18 s | the cup is back at its waiting point and the ball lies still on the pad |
+| Cup | at its waiting point until the ball is thrown: at the start of a run, and after tipping back | 20, 5.2 s | the ball leaves the toss hand |
+| Cup | at the catch | 15, 0.16 s | the ball is in the cup |
+| Cup | back at its waiting point, about to tip | 14, 0.08 s | the cup has arrived |
+| Cup | tipped, ball still in the cup | 5, 0.06 s | the ball drops out |
+| Cup | tipped, about to tip back | 10, 0.18 s | the ball is out of the cup |
+
+**The front camera.** `side` (camera D) stays. Candidates for `front`, compared with `relay2_cameras.py --set front-top`
+over 5 pushed scripted runs (`relay3_cameras.json`; the ball counts as seen with at least 5 pixels at 320 x 240):
+
+| Camera | Pick (hand within 12 cm of the ball) | Flight | Trough and pad | Pixels per cm at the pad (x, y) | Workspace spans |
+|---|---|---|---|---|---|
+| `front` until now: 34 degrees down, 1.8 m | 97% (the toss arm hides 41 frames) | 229/230 | 100% | 0.97, 1.64 | 37% x 41% |
+| E: 50 degrees, fovy 26.5 | 100% | 100% | 100% | 2.59, 3.25 | 74% x 72% |
+| **F: 58 degrees, fovy 24.5** | **100%** | **100%** | **100%** | **3.04, 3.46** | **80% x 64%** |
+| G: 66 degrees, fovy 24.5 | 100% | 100% | 1686/1693 | 3.21, 3.42 | 79% x 51% |
+| H: 58 degrees from the toss arm's side | 31% | 97% | 100% | 2.93, 3.37 | 74% x 82% |
+
+F is the new `front`: position (1.45, 0.10, 1.59), looking at (0.65, 0.10, 0.44), fovy 24.5. It has about 3 times the
+pixels per cm of the old front camera towards the camera (the direction Stage 2's pick-ups were off by up to 2 cm) and 2
+times along the trough, it saw the ball in every pick and flight frame, and the workspace fills most of the image. E sees
+less detail towards the camera, G missed the ball on the pad in 7 frames and leaves more of the image to the robots, H
+looks at the pick from behind the toss arm. Seen from above, the ball in flight passes in front of the white robot links,
+which is less contrast in the grey images; `side` still sees the flight against the dark backdrop. Picture sheet:
+`final/juggling_results/relay3_front_candidates.png`. (With `side`, every candidate, the old `front` included, saw the ball
+in the same 1,113 of 1,255 frames in the hand: those 142 frames came from the wind-up pose moved back, not from the
+camera.)
+
+**Two bugs found on the way.**
+
+- All environments in one process share the MuJoCo model. An environment made after a run that ended while the fingers
+  were see-through (right after a push) took the see-through contacts as the solid ones, so its fingers never gripped.
+  Only scripts that make several environments in one process were hit (the first `relay3_measure.py` run: 5 runs failed
+  their first pick, and 13 of 27 cell picks); evaluation, recording and the gate make one per process. Each model's solid
+  contacts are now taken once, from the first environment that uses it.
+- The camera checks compared every segmentation image with `mujoco.mjtObj.mjOBJ_GEOM`, an enum, which numpy does pixel by
+  pixel in Python: about 80 ms per camera image. That is why the laptop gate took 6.5 min per run. Now an int; same
+  results.
+
+**5-run check** (`relay3_check_5b.json`; seeds 20000-20004, pushes up to 8 cm, 3 cycles, the script with all of the
+above): 5/5 reached 3 cycles in 20.6-21.3 s; 15 throws rose 9.9 cm, went 20-38 cm sideways (median 29.9) and flew 0.37 s;
+peak hand speed 1.91 m/s; `side` and `front` both saw the ball in all 285 flight frames, and some camera saw it in all
+4,345 frames while it was out of the cup. Tests: 30 passed (`tests/test_relay2_round3.py` and the 26 before).
+
+**The recording plan** (`v2c_catch`, `brev/pipeline3.sh`):
+
+| Kind | Episodes | Frames each (trial) | Picks |
+|---|---|---|---|
+| Full cycles, ball cells in turn (8 per cell), landing cells balanced | 72 | 351-361 | 72 |
+| Three full cycles, ball cells in turn, random pushes | 18 | 1026-1036 | 54, of which 36 of balls that rolled down the trough |
+| Pick practice: a calm relay runs unrecorded to cycle 2 or 3 (in turn), the ball is moved to a cell (in turn, 18 per cell), only the pick-up is kept until the ball is lifted | 162 | 147 | 162 |
+| Catch practice, as in round 2 | 150 | 67 | 0 |
+
+The trial (`relay3_trial`, 12 episodes of all four kinds) gave the frame counts above, so the dataset should have about
+72 x 356 + 18 x 1031 + 162 x 147 + 150 x 67 = 78,000 frames (round 2: 44,781) and 288 pick-ups (round 2: 100). That is
+12 GB of images on the GPU (training keeps only the newest grey frame of each camera), so training keeps them there. Pick
+clips have no throw: `throw.ball` is NaN, which the Throw Coverage check now skips (it was an error).

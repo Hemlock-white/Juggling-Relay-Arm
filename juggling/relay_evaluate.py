@@ -51,6 +51,7 @@ def _worker(connection, controller: str, gust: float, stop_after: int, variant: 
         connection.send(("done", {
             "seed": seed, "success": env.cycles >= env.cfg.relay.cycles_needed, "cycles": env.cycles, "failure": env.failure, "time": round(env.time, 2),
             "ball": [float(env.cfg.toss.box_centre[0] + env.ball_x), 0.0, 0.0], "light": env.light.tolist(), "pushes": [p.tolist() for p in env.pushes[: env.cycles + 1]], "log": env.log,
+            "picks": getattr(env, "picks", None),
         }))
     env.close()
 

@@ -37,5 +37,13 @@ summary = {
     },
     "parts": len(parts),
 }
+if all("rests" in p["summary"] for p in parts):  # round 3: where the arms stand still
+    rests: dict = {}
+    for part in parts:
+        for arm, labels in part["summary"]["rests"].items():
+            for label, r in labels.items():
+                m = rests.setdefault(arm, {}).setdefault(label, {"count": 0, "total_s": 0.0, "max_s": 0.0})
+                m["count"] += r["count"]; m["total_s"] = round(m["total_s"] + r["total_s"], 3); m["max_s"] = max(m["max_s"], r["max_s"])
+    summary["rests"] = rests
 (R / f"{P}_gate.json").write_text(json.dumps({"summary": summary, "runs": runs, "arcs": arcs}, indent=1))
 print(json.dumps(summary, indent=1))

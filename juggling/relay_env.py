@@ -36,6 +36,9 @@ def relay_plan_config(cfg: Config) -> Config:
     return replace(cfg, toss_plan=replace(cfg.toss_plan, approach=cfg.relay.approach))
 
 
+_SOLID_CONTACTS: dict[int, tuple[np.ndarray, np.ndarray]] = {}
+
+
 class RelayEnv(TossEnv):
     TASK = "relay"
     resting = staticmethod(resting_pose)
@@ -52,7 +55,9 @@ class RelayEnv(TossEnv):
         self.box_high = np.array([t.box_centre[0] + t.box_inner[0] / 2, t.box_centre[1] + t.box_inner[1] / 2])
         m = self.model
         self._hand = np.array([g for g in range(m.ngeom) if m.body(m.geom_bodyid[g]).name.startswith(("right_", "toss_"))])
-        self._hand_contacts = (self.model.geom_contype[self._hand].copy(), self.model.geom_conaffinity[self._hand].copy())
+        # The model is shared by every environment in the process. Take the solid contacts from the first environment that
+        # uses it: one made after a run that ended while the fingers were see-through would otherwise keep them see-through.
+        self._hand_contacts = _SOLID_CONTACTS.setdefault(id(m), (m.geom_contype[self._hand].copy(), m.geom_conaffinity[self._hand].copy()))
         self.ghost_until = None
 
     def _fingers_solid(self, solid: bool) -> None:
