@@ -296,6 +296,7 @@ Videos: `juggling_stage3_catch_calm.mp4` and `juggling_stage3_catch_pushes.mp4` 
 | `juggling/relay_record.py --clips 150` | Catch-practice clips added to the full cycles |
 | `juggling/train.py --frames-on png` | Images kept compressed in memory, for datasets that do not fit on the GPU |
 | `juggling/relay_catches.py` | Catches by push distance from the result logs |
+| `juggling/video.py` | Frames now kept compressed in memory (7-15 times smaller, exact): three views of three panels took about 6 GB per seed |
 
 A third version with a sloped trough, a high juggling toss and a new side camera was tried on branch `stage3-relay-v2`;
 its toss could not be planned within the FR3 joint speed limits (see that branch's guide, section 9).
