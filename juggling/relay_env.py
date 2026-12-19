@@ -39,6 +39,9 @@ def relay_plan_config(cfg: Config) -> Config:
 class RelayEnv(TossEnv):
     TASK = "relay"
     resting = staticmethod(resting_pose)
+    lifted_above = 0.15
+    """m. A ball touching the hand counts as picked up (phase "held") once it is this high; losing the touch after that
+    is the release."""
 
     def __init__(self, cfg: Config = DEFAULT, render: bool = True):
         super().__init__(cfg, render)
@@ -122,7 +125,7 @@ class RelayEnv(TossEnv):
         ball = d.xpos[i.ball_body].copy()
         if self.phase in ("box", "held"):
             held = self._held()
-            if held and ball[2] > 0.15:
+            if held and ball[2] > self.lifted_above:
                 self.phase = "held"
             elif self.phase == "held" and not held:
                 self.phase, self.release_time = "flying", self.time

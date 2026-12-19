@@ -69,6 +69,10 @@ class RelayEnv2(RelayEnv):
         self.box_low = np.array([t.x - t.width / 2 - 0.01, t.y_end])
         self.box_high = np.array([t.x + t.width / 2 + 0.01, t.y_pad + 0.02])
         self.pad_z = pad_height(cfg)
+        # The pick spot is already 0.20 m high, so a ball that only touched a closing finger counted as picked up, and a
+        # break in the touch while the fingers closed counted as the release (push and see-through fingers at the pad):
+        # 4 of the 250 round 2 recordings. Now it must be lifted 5 cm first.
+        self.lifted_above = float(pick_spot(cfg)[2]) + 0.05
 
     def reset(self, seed: int, ball_x: float | None = None, gust: float | None = None, first_push: np.ndarray | None = None) -> dict:
         # Its own random stream, so that each seed's light, joint noise and pushes stay as they were.
