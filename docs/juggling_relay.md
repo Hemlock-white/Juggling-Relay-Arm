@@ -765,3 +765,69 @@ met**. Landing cells: 27-31 episodes each, the centre 10 (the catch clips aim at
 episodes each (at least 20 asked). Figures: `results/v2c_landing_coverage.png`, `v2c_ball_coverage.png`.
 
 **Training** (`act_v2c`): 32,000 steps, checkpoints every 4,000, images on the GPU (15.3 GB in use), 5.3 steps/s.
+It finished at 21:44 (106 min, with selection runs alongside).
+
+**Selection** (30 pushed selection runs per checkpoint and re-planning setting, each stopped at 3 cycles;
+`sel30_v2c_*.json`):
+
+| Checkpoint | Re-planning after every step | After every 5 steps |
+|---|---|---|
+| 12k | 0/30: 28 failed picks, 1 missed catch | 0/30: 30 failed picks |
+| 16k | 0/30: 27 failed picks, 2 missed catches, 1 off the table | 0/30: 21 failed picks, 6 missed catches, 3 off the table |
+| 20k | 0/30: 29 failed picks, 1 missed catch | 0/30: 22 failed picks, 5 missed catches, 1 off the table |
+| **24k** | 0/30: 28 failed picks | **2/30**: 25 failed picks, 1 missed catch, 2 off the table |
+| 28k | 0/30: 29 failed picks, 1 off the table | 0/30: 22 failed picks, 4 off the table, 3 missed catches, 1 left the trough |
+| 32k | 0/30: 28 failed picks, 2 off the table | 1/30: 21 failed picks, 6 missed catches, 1 off the table |
+
+Chosen: 24k, re-planning every 5 steps. Re-planning after every step was never better.
+
+**Evaluation** (seeds 10000-10029, the same 30 runs of 60 s as before; `v2c_*_gust{0.08,0}.json`):
+
+| Controller | Pushes up to 8 cm | Calm |
+|---|---|---|
+| Policy `act_v2c` 24k, round 3 | **1/30** (1-17%), mean 0.47 cycles: 16 failed picks, 5 missed catches, 5 off the table | **2/30** (2-21%), mean 0.53 cycles: 16 failed picks, 5 missed catches, 5 off the table |
+| Policy `act_v2b` 16k, round 2 (cloud, from the status log) | 5/30, mean 1.6 cycles | 6/30, mean 1.7 cycles |
+| Stage 3 with catch practice (`stage3-relay`) | 24/30 | 24/30 |
+| Script | 30/30, mean 8.0 cycles | 30/30, mean 8.0 cycles |
+| Cup held still | 0/30, mean 0.63 cycles: 30 missed catches | 30/30, mean 8.0 cycles |
+
+Catches with pushes (`v2c_catches.txt`): policy 14/19 (under 4 cm 0/1, 4-8 cm 11/14, over 8 cm 3/4), cup held still
+19/49, script 240/240. So the catch is as good as in round 2 (47/60); the pick-up is what fails.
+
+**Pick attempts** (`relay_picks.py`, `v2c_act_*_picks.jsonl`): the first pick was lifted in 22 of 30 runs, pushed and
+calm; the second (a ball that rolled down the trough) in 4 of 11 pushed and 6 of 10 calm. `store.py compare`
+(`v2c_picks_compare.txt`): every pick started in a covered ball cell (44/44 and 46/46), so the failures are not a coverage
+gap. Lifted / attempts per ball cell, pushed (rows: distance from the end wall; columns: x, towards the front):
+
+| From the end wall | x 0.615-0.638 | 0.638-0.662 | 0.662-0.685 |
+|---|---|---|---|
+| 0-1.7 cm (where rolled balls stop) | 1/5 | 3/10 | 5/6 |
+| 1.7-3.3 cm | 1/2 | 0/1 | 4/4 |
+| 3.3-5 cm | 6/6 | 4/5 | 4/5 |
+
+Over the 60 evaluation runs and the 30 selection runs of 24k (`brev/pick_cells.py` -> `v2c_pick_cells.txt`), the first pick was lifted more often the farther the ball
+lay from the end wall (correlation 0.34) and from the robots (0.24), and not at all in relation to the light (-0.04 and
+0.01). The selection seeds were harder: the first pick failed in 19 of 30 there and in 8 of 30 in the evaluation, and a
+repeat of the selection run gave the same outcome on 29 of 30 seeds (`sel30_v2c_024000_r5_again.json`).
+
+**What the traces show** (16k, re-planning every 5 steps: `brev/diag_offset.py` -> `results/relay3_trace_offset_016000.txt`,
+`brev/diag_close.py` -> `relay3_trace_close_016000.txt`; and `brev/diag_run.py` on 12k):
+
+- **No more stalls.** The policy now moves through the whole pick-up without stopping, re-planning after every step too:
+  down to the ball, close, up, swing; after a miss it swings without the ball and comes back for another try.
+- **It finds the ball.** When it starts closing the fingers, its hand is 0.4 cm from the ball on average in x and in y
+  (at most 0.8 cm, 10 runs of 16k), for balls anywhere in the area. It starts closing at 2.04-2.16 s (the script at 2.1 s).
+- **It lifts too early.** In the 3 traced failures the hand started rising while the fingers were still closing: 0.9 cm
+  above the ball's centre when they were at 2.3 cm and 2.7 cm above when they were at 1.7 cm (they meet the ball at 2.0
+  cm), so they closed above the ball or gripped its top and lost it. In the 2 traced successes the hand stayed within
+  0.5 cm during the whole close. This is round 2's "closes and lifts too early", now without the stalls and the misplaced
+  hand around it.
+- Near the end wall the hand also has less room: a finger 0.5 cm off towards the wall meets the wall's top (2.2 cm above
+  the pad). Not checked in a trace.
+
+**Round 4.** The early lift is a timing error of 0.1-0.2 s that the script can be made tolerant of, without a pause and
+without changing the area, the cameras or the continuous pick-up: the lift now takes 1.0 s instead of 0.5 s, so it
+starts gently (commit daf5051). Scripted check (`relay3_check_5_lift10.json`): 5/5, same arc (9.9 cm), the ball seen in
+every frame out of the cup, no new rests (the rest at the ball lasts up to 0.66 s). Round 4 (`v2d_*`) runs the same job
+from its own checkout, from 21:44, while round 3 finished its evaluation and videos (done 22:15; videos
+`juggling_v2c_{calm,pushes}{,_front,_top}.mp4`).
