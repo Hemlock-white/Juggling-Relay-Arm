@@ -17,6 +17,10 @@ cd "$(dirname "$(readlink -f "$0")")/../.." && . ~/juggling/.venv/bin/activate &
 export PYTHONPATH="$PWD:$PWD/packages/data_verification/src"
 SPECS="--spec my_specs/juggling_relay/throw_coverage.ttl --spec my_specs/juggling_relay/object_pose.ttl"
 mkdir -p $J $R
+# Two trainings hold about 19 of the L4's 22 GB; one policy evaluation (the policy and its rendering processes) needs about
+# 1.6 GB more, two at once do not fit (the first run's 8,000-step selections ran out of memory). So policy evaluations and
+# films take turns on the GPU across rounds.
+GPU="flock $J/gpu_eval.lock"
 mark() { echo "$(date +%H:%M:%S) $P $*" | tee -a $J/status.txt; }
 fail() { mark "FAILED: $*"; exit 1; }
 done_() { [ -e $J/${P}_done_$1 ]; }
@@ -27,7 +31,7 @@ step_now() { grep -o '"step": [0-9]*' $J/${P}_train.log 2>/dev/null | tail -1 | 
 sel() {  # checkpoint replan workers
   local name=sel30_${P}_$1_r$2
   [ -e $R/$name.json ] && return 0
-  python -m juggling.relay_evaluate --variant $VARIANT --controller act --checkpoint $T/$1/pretrained_model --name $name \
+  $GPU python -m juggling.relay_evaluate --variant $VARIANT --controller act --checkpoint $T/$1/pretrained_model --name $name \
     --seeds selection30 --stop-after 3 --replan $2 --workers $3 > $J/${P}_select_$1_r$2.log 2>&1 || fail "select $1 replan $2"
   mark "select $1 replan $2: $(score $name)"
 }
@@ -94,7 +98,7 @@ if ! done_ evaluate; then
     for c in act expert still; do
       [ -e $R/${P}_${c}_gust$g.json ] && continue
       extra=""; [ $c = act ] && extra="--checkpoint $C --replan $replan"
-      python -m juggling.relay_evaluate --variant $VARIANT --controller $c $extra --name ${P}_${c}_gust$g --gust $g --workers $W > $J/${P}_eval_${c}_$g.log 2>&1 \
+      $GPU python -m juggling.relay_evaluate --variant $VARIANT --controller $c $extra --name ${P}_${c}_gust$g --gust $g --workers $W > $J/${P}_eval_${c}_$g.log 2>&1 \
         || fail "evaluate $c $g"
       mark "evaluate $c gust $g: $(score ${P}_${c}_gust$g)"
     done
@@ -105,9 +109,9 @@ fi
 
 if ! done_ film; then
   V="--views video front top --task relay --variant $VARIANT --slow 1 --cycles 3 --replan $replan --seeds 10000 10001"
-  [ -e $R/juggling_${P}_calm.mp4 ] || python -m juggling.video $V --gust 0 --out juggling_${P}_calm.mp4 \
+  [ -e $R/juggling_${P}_calm.mp4 ] || $GPU python -m juggling.video $V --gust 0 --out juggling_${P}_calm.mp4 \
     --panel "Policy, calm ($(short ${P}_act_gust0))" $C --panel "Script, calm ($(short ${P}_expert_gust0))" expert > $J/${P}_film_calm.log 2>&1 || fail "film calm"
-  [ -e $R/juggling_${P}_pushes.mp4 ] || python -m juggling.video $V --gust 0.08 --out juggling_${P}_pushes.mp4 \
+  [ -e $R/juggling_${P}_pushes.mp4 ] || $GPU python -m juggling.video $V --gust 0.08 --out juggling_${P}_pushes.mp4 \
     --panel "Cup held still ($(short ${P}_still_gust0.08))" still --panel "Policy ($(short ${P}_act_gust0.08))" $C \
     --panel "Script ($(short ${P}_expert_gust0.08))" expert > $J/${P}_film_pushes.log 2>&1 || fail "film pushes"
   finish film
