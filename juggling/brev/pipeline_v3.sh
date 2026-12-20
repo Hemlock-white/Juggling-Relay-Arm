@@ -35,8 +35,8 @@ mark "start: variant $VARIANT, code $(git log --oneline -1 | cut -c1-60)"
 
 if ! done_ check; then
   # The same 30 pushed scripted runs as on the laptop. Everything but the camera counts must come out the same.
-  python -m juggling.relay3_check --variant $VARIANT --seeds 20000-20029 --gust 0.08 --workers $W --out ${P}_check_30.json > $J/${P}_check.log 2>&1 \
-    || fail "check (${P}_check.log)"
+  [ -e $R/${P}_check_30.json ] || python -m juggling.relay3_check --variant $VARIANT --seeds 20000-20029 --gust 0.08 --workers $W \
+    --out ${P}_check_30.json > $J/${P}_check.log 2>&1 || fail "check (${P}_check.log)"
   python juggling/brev/check_compare.py $R/$LAPTOP_CHECK $R/${P}_check_30.json > $J/${P}_check_compare.txt 2>&1 \
     || { mark "CHECK_DIFFERS from the laptop ($J/${P}_check_compare.txt)"; exit 2; }
   mark "check: $(head -1 $J/${P}_check_compare.txt)"
