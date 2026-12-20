@@ -435,6 +435,12 @@ is written (`brev/hf_sync.py`). Times below are local (UTC+8).
   same moment and the second one did not fit. Only the selections crashed; they ran again after training. Since then
   policy evaluations take turns on the GPU (`flock` in `pipeline_v3.sh`).
 - **Training:** about 2.8 steps/s per round with two at a time, 2 h 20 min to 24,000 steps.
+- **Files:** 518 files (10.66 GB: datasets, checkpoints, results, videos, job logs) are in the Hugging Face repo and on
+  the laptop in `~/juggling/`, checked by sha256 against the instance (job logs in `~/juggling/v3_jobs/jobs/`). The spec
+  check stores (`stores/v3r*_catch`) were not uploaded, because `hf_sync.py` looked for the stores folder only when it
+  started, before the first check made it; they were copied to the laptop over ssh (35 files, sha256 checked), and
+  `hf_sync.py` now looks on every pass. Videos: `juggling_v3r{0,1,2,3}_{calm,pushes}{,_front,_top}.mp4` (seeds 10000 and
+  10001) in `final/juggling_results/`.
 
 | Round | Episodes (full + catch clips) | Frames | Attempts | Specs (landing 3 x 3, ball 3 cells) |
 |---|---|---|---|---|

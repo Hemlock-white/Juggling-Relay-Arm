@@ -22,7 +22,6 @@ from huggingface_hub import CommitOperationAdd, HfApi
 MODEL = DATASET = os.environ.get("HF_REPO", "Physical-AI-G3-2026-Fall/juggling-v2-round3-work")
 HOME = Path.home()
 J, R, TRAIN, DATA = HOME / "jobs", HOME / "juggling/results", HOME / "juggling/train", HOME / "juggling/datasets"
-STORES = sorted(HOME.glob("Juggling-Relay-Arm*/stores"))  # round 3's checkout and round 4's
 LEDGER = J / "hf_uploaded.json"
 ROUND = tuple(os.environ.get("HF_PREFIXES", "v2c,v2d").split(","))
 
@@ -52,7 +51,10 @@ def candidates() -> dict[str, list[tuple[Path, str]]]:
             model.append((f, f"jobs/{f.name}"))
     for flag in J.glob("upload_*"):
         name = flag.name.removeprefix("upload_")
-        for root, prefix in ((DATA / name, f"datasets/{name}"), *((s / name, f"stores/{name}") for s in STORES)):
+        # Looked up on every pass: the stores folder is made by the first spec check, after this script has started (relay v3
+        # looked it up once at the start and so uploaded no store).
+        stores = sorted(HOME.glob("Juggling-Relay-Arm*/stores"))
+        for root, prefix in ((DATA / name, f"datasets/{name}"), *((s / name, f"stores/{name}") for s in stores)):
             dataset += [(f, f"{prefix}/{f.relative_to(root)}") for f in root.rglob("*") if f.is_file()]
     return {"model": model, "dataset": dataset}
 
