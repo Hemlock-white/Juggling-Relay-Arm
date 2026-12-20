@@ -831,3 +831,83 @@ starts gently (commit daf5051). Scripted check (`relay3_check_5_lift10.json`): 5
 every frame out of the cup, no new rests (the rest at the ball lasts up to 0.66 s). Round 4 (`v2d_*`) runs the same job
 from its own checkout, from 21:44, while round 3 finished its evaluation and videos (done 22:15; videos
 `juggling_v2c_{calm,pushes}{,_front,_top}.mp4`).
+
+### Round 4: the gentler lift (20-21 December 2026, night)
+
+Same job as round 3 (`brev/pipeline3.sh v2d 7700`, from its own checkout at commit daf5051), with one change: the lift
+takes 1.0 s instead of 0.5 s. New seeds for the recording (7700 on), new names (`v2d_*`).
+
+**Gate** (`v2d_gate.json`): 30/30 reached 3 cycles; 90 throws rose 9.9 cm, went 20-38 cm sideways (median 30.4), flew
+0.37 s; peak hand speed 1.91 m/s; `side` saw the ball in all 1,710 flight frames, some camera in all 28,138 frames out of
+the cup; the toss arm rested at the start (0.04 s), at the ball (at most 0.66 s) and after the throw.
+
+**Recording** (`v2d_catch`): 402 episodes, 83,371 frames (the slower lift makes picks and cycles longer), 426 attempts,
+20 min. Spec check (`v2d_catch_verify.json`): both met; landing cells 26-31 episodes, the centre 11; ball cells 38-51.
+
+**Training** (`act_v2d`): 32,000 steps, from 22:07 to 23:55, with round 3's evaluation and the round 4 selection runs
+alongside.
+
+**Selection** (`sel30_v2d_*.json`):
+
+| Checkpoint | Re-planning after every step | After every 5 steps |
+|---|---|---|
+| 12k | 0/30: 24 failed picks, 3 missed catches | 1/30: 20 failed picks, 8 missed catches |
+| **16k** | 0/30: 27 failed picks, 3 missed catches | **3/30**: 17 failed picks, 6 missed catches, 1 off the table |
+| 20k | 0/30: 18 failed picks, 8 missed catches, 2 off the table | 0/30: 15 failed picks, 9 missed catches, 2 off the table |
+| 24k | 0/30: 25 failed picks, 3 missed catches, 1 off the table, 1 left the trough | 0/30: 17 failed picks, 11 missed catches, 1 off the table |
+| 28k | 0/30: 28 failed picks, 1 missed catch | 0/30: 17 failed picks, 6 missed catches, 4 off the table |
+| 32k | 0/30: 28 failed picks, 1 missed catch, 1 off the table | 1/30: 13 failed picks, 12 missed catches, 1 off the table |
+
+Chosen: 16k, re-planning every 5 steps. First picks failed on the selection seeds, round 3 against round 4 (re-planning
+every 5 steps): 12k 30 against 15, 16k 17 against 15.
+
+**Evaluation** (seeds 10000-10029; `v2d_*_gust{0.08,0}.json`):
+
+| Controller | Pushes up to 8 cm | Calm |
+|---|---|---|
+| Policy `act_v2d` 16k, round 4 | **5/30** (7-34%), mean 0.97 cycles: 19 failed picks, 5 missed catches, 3 off the table | **2/30** (2-21%), mean 0.47 cycles: 17 failed picks, 9 missed catches, 2 off the table |
+| Script | 30/30, mean 7.97 cycles | 30/30, mean 8.0 cycles |
+| Cup held still | 0/30, mean 0.63 cycles: 30 missed catches | 30/30, mean 7.77 cycles |
+
+Catches with pushes (`v2d_catches.txt`): policy **29/34** (under 4 cm 4/6, 4-8 cm 16/18, over 8 cm 9/10), cup held still
+19/49, script 239/239.
+
+Pick attempts (`v2d_act_*_picks.jsonl`, `v2d_pick_cells.txt`): the first pick was lifted in 16 of 30 runs, pushed and
+calm (round 3: 22); every later pick, of a ball that rolled down the trough, in 23 of 25 pushed and 10 of 13 calm (round
+3: 6 of 14 and 8 of 16). All picks started in covered cells (`v2d_picks_compare.txt`: 59/59 and 44/44). Every pick,
+pushed, lifted / attempts per cell:
+
+| From the end wall | x 0.615-0.638 | 0.638-0.662 | 0.662-0.685 |
+|---|---|---|---|
+| 0-1.7 cm (where rolled balls stop) | 4/8 | 18/18 | 5/7 |
+| 1.7-3.3 cm | 1/2 | 4/4 | 1/4 |
+| 3.3-5 cm | 4/6 | 2/5 | 1/5 |
+
+Over the 60 evaluation runs and the 30 selection runs of 16k, first-pick success now went with the ball's x (towards the
+front: correlation -0.37) more than with its distance from the end wall (-0.13); the light again made no difference
+(-0.08, +0.05).
+
+### Rounds 2-4 side by side
+
+| | Round 2 (cloud) | Round 3 | Round 4 | Stage 3 with catch practice |
+|---|---|---|---|---|
+| Change | random start in 2 x 2 cm, no stop above the ball | pick area 7 x 5 cm, pick practice, continuous pick-up, front-top camera | + gentler lift | (no trough, short toss) |
+| Chosen | 16k, every 5 steps | 24k, every 5 steps | 16k, every 5 steps | 20k, every step |
+| Relays with pushes | 5/30 | 1/30 | **5/30** | 24/30 |
+| Calm | 6/30 | 2/30 | 2/30 | 24/30 |
+| Catches with pushes | 47/60 | 14/19 | 29/34 | 156/157 |
+| First pick lifted (evaluation, pushed) | not logged (12 failed picks in all) | 22/30 | 16/30 | 24/30 |
+| Later picks lifted (pushed) | not logged | 6/14 | 23/25 | none failed |
+
+Re-planning after every step: 0/30 at every checkpoint of rounds 3 and 4 (24 selection runs). The policy no longer
+stalls (it moves through the whole pick-up, traced at round 3's 12k), but it fails more picks than with re-planning every
+5 steps.
+
+**What still fails.** The first pick: 14 of 30 in round 4. The policy finds the ball (round 3: 0.4 cm off on average when it
+closes) but does not yet grip it reliably; in round 3 it lifted before the fingers held the ball, and round 4's gentler
+lift made the later picks reliable (23 of 25) but not the first. Not traced for round 4. The catch is no longer the
+problem (29/34 with pushes, 9 of 10 over 8 cm). 3 to 5 runs per evaluation lose the ball off the table.
+
+**Possible next steps** (each would need a decision): a lower end wall (now 2.2 cm, above the ball's centre), so that a
+finger slightly off towards it does not land on it; tracing round 4's first picks, which start from the episode's start
+pose rather than after a throw; more pick practice from the start pose.

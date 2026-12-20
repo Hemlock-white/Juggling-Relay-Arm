@@ -5,7 +5,7 @@
 Every 2 minutes, one commit per repo with every new or changed file:
 
 - model repo (``MODEL``): checkpoints of ``~/juggling/train/act_v2c*`` and ``act_v2d*`` as soon as a checkpoint folder
-  is complete; result files, videos and pictures of ``~/juggling/results`` (``v2c*``, ``v2d*``, ``relay3*``,
+  is complete; result files, videos and pictures of ``~/juggling/results`` (``v2c*``, ``v2d*``, ``sel30_v2c*``, ``sel30_v2d*``, ``relay3*``,
   ``juggling_v2c*``, ``juggling_v2d*``) once unchanged for 30 s; job logs and the status file of ``~/jobs``.
 - dataset repo (``DATASET``): a dataset folder of ``~/juggling/datasets/v2c*`` / ``v2d*`` and its verification store,
   once the job has left ``~/jobs/upload_<name>`` (written after the spec check).
@@ -43,7 +43,7 @@ def candidates() -> dict[str, list[tuple[Path, str]]]:
             if (ckpt / "pretrained_model/model.safetensors").exists() and files and now - max(f.stat().st_mtime for f in files) > 60:
                 model += [(f, f"train/{run.name}/checkpoints/{f.relative_to(ckpt.parent)}") for f in files]
     for f in R.glob("*"):
-        if f.is_file() and f.name.startswith((*ROUND, "relay3", "juggling_v2c", "juggling_v2d")) and now - f.stat().st_mtime > 30:
+        if f.is_file() and f.name.startswith((*ROUND, "sel30_v2c", "sel30_v2d", "relay3", "juggling_v2c", "juggling_v2d")) and now - f.stat().st_mtime > 30:
             model.append((f, f"results/{f.name}"))
     for f in J.glob("*"):
         if f.is_file() and f.suffix in (".log", ".txt", ".sh", ".json") and f.name != LEDGER.name:
