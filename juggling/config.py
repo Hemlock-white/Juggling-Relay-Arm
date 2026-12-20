@@ -95,6 +95,10 @@ class TossConfig:
     """Radians. The floor drops towards -y, so the ball always comes to rest against that wall."""
     box_floor: float = 0.008
     """Height of the floor at its lowest point."""
+    box_wall_above_floor: float | None = None
+    """Relay v3: the walls' tops follow the sloped floor at this height above it, so that a longer box keeps the low end
+    (where the ball is picked) as it was. None (Stages 2 and 3): all walls end at one height, ``box_wall_height`` above
+    the floor's highest point."""
     ball_x: tuple[float, float] = (-0.06, 0.06)
     """Where the ball lies along the low wall, from the box centre."""
 
@@ -131,6 +135,10 @@ class TossPlanConfig:
     approach_height: float = 0.08
     close: float = 0.5
     wind_up: float = 1.0
+    leave: float | None = None
+    """With a pose to pass on the way to the ball: the time to reach it (default half of ``approach``)."""
+    lift: float | None = None
+    """Continuous pick-up: the time from the ball up to the pose above it (default ``lower``)."""
 
 
 @dataclass(frozen=True)

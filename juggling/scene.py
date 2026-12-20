@@ -65,6 +65,21 @@ def _add_box(world: mujoco.MjsBody, cfg: Config) -> None:
         name="box_floor", size=[lx / 2, ly / 2 / math.cos(t.box_slope) + w, half], pos=[0, 0, t.box_floor + rise - half],
         quat=[math.cos(t.box_slope / 2), math.sin(t.box_slope / 2), 0, 0], **common,
     )
+    if t.box_wall_above_floor is not None:
+        # Relay v3: walls whose tops follow the floor. The low and high walls are level; the side walls are turned like the
+        # floor. The low end (where the ball is picked) looks as with the Stage 3 box when the height above the floor matches.
+        h, s = t.box_wall_above_floor, t.box_slope
+        for name, y, floor in (("low", -ly / 2 - w / 2, t.box_floor), ("high", ly / 2 + w / 2, t.box_floor + 2 * rise)):
+            top = floor + h
+            body.add_geom(name=f"box_{name}", size=[lx / 2 + w, w / 2, top / 2], pos=[0, y, top / 2], **common)
+        length = ly / math.cos(s)
+        for name, sign in (("left", -1), ("right", 1)):
+            # A slab turned about x, its top edge h above the floor's top surface, reaching down below the floor.
+            depth = h + 0.02
+            centre_z = t.box_floor + rise + h - depth / 2 * math.cos(s)
+            body.add_geom(name=f"box_{name}", size=[w / 2, length / 2, depth / 2], pos=[sign * (lx / 2 + w / 2), 0, centre_z],
+                          quat=[math.cos(s / 2), math.sin(s / 2), 0, 0], **common)
+        return
     top = t.box_floor + 2 * rise + t.box_wall_height
     for name, size, pos in (
         ("low", [lx / 2 + w, w / 2], [0, -ly / 2 - w / 2]), ("high", [lx / 2 + w, w / 2], [0, ly / 2 + w / 2]),

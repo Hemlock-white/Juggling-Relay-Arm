@@ -17,12 +17,19 @@ from .toss_plan import Quintic, Table, TossArm, plan_toss
 
 
 class RelayExpert:
+    GRASP_FROM_READY = False
+    """Stage 3 finds the grasp from the arm's current pose."""
+    THROUGH_READY = False
+    """Stage 3 stops at the ready pose on the way to the ball."""
+    CONTINUOUS = False
+    """Stage 3 picks the ball up with moves that start and end at rest (``plan_toss(continuous=...)``)."""
+
     def __init__(self, env: RelayEnv, practice: int = 2, catch: bool = True):
         self.env, self.practice, self.catch = env, practice, catch
         self.arm, self.cfg = TossArm(env.model), relay_plan_config(env.cfg)
         self.stiffness = env.model.actuator_gainprm[env.ids.right_u, 0]
         self._a, self._t = np.zeros(env.model.nv), np.zeros(env.model.nv)
-        self._twin = RelayEnv(env.cfg, render=False) if practice else None
+        self._twin = type(env)(env.cfg, render=False) if practice else None
 
     def reset(self) -> None:
         env = self.env
@@ -44,7 +51,9 @@ class RelayExpert:
                     break
                 aim[:2] -= miss
         # Out of the resting pose through the ready pose above the box, clear of the cup.
-        self.motion = plan_toss(self.arm, start, ball, aim, self.cfg, via=np.array(self.cfg.toss_plan.q_ready))
+        ready = np.array(self.cfg.toss_plan.q_ready)
+        self.motion = plan_toss(self.arm, start, ball, aim, self.cfg, via=ready, grasp_from=ready if self.GRASP_FROM_READY else None,
+                                through_via=self.THROUGH_READY, continuous=self.CONTINUOUS)
         self.release_at = self.motion.start_of("release") + self.cfg.toss_plan.window_before
         self.cup_ref = None
         self.return_motion = None
@@ -53,7 +62,7 @@ class RelayExpert:
     def _rehearse(self, aim: np.ndarray) -> np.ndarray | None:
         twin = self._twin
         twin.copy_from(self.env)
-        rehearsal = RelayExpert(twin, practice=0, catch=False)
+        rehearsal = type(self)(twin, practice=0, catch=False)
         rehearsal.history, rehearsal.left_q = [], self.left_q.copy()
         rehearsal._start_cycle(aim)
         while twin.landing is None and twin.failure is None and twin.time - self.env.time < 8:

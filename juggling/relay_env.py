@@ -36,19 +36,28 @@ def relay_plan_config(cfg: Config) -> Config:
     return replace(cfg, toss_plan=replace(cfg.toss_plan, approach=cfg.relay.approach))
 
 
+_SOLID_CONTACTS: dict[int, tuple[np.ndarray, np.ndarray]] = {}
+
+
 class RelayEnv(TossEnv):
     TASK = "relay"
+    resting = staticmethod(resting_pose)
+    lifted_above = 0.15
+    """m. A ball touching the hand counts as picked up (phase "held") once it is this high; losing the touch after that
+    is the release."""
 
     def __init__(self, cfg: Config = DEFAULT, render: bool = True):
         super().__init__(cfg, render)
-        self.home = resting_pose(cfg)
+        self.home = self.resting(cfg)
         self.cup_waiting = self.cup_ik.solve(np.array(cfg.toss.target_centre), self.cup_home, iterations=300)
         t = cfg.toss
         self.box_low = np.array([t.box_centre[0] - t.box_inner[0] / 2, t.box_centre[1] - t.box_inner[1] / 2])
         self.box_high = np.array([t.box_centre[0] + t.box_inner[0] / 2, t.box_centre[1] + t.box_inner[1] / 2])
         m = self.model
         self._hand = np.array([g for g in range(m.ngeom) if m.body(m.geom_bodyid[g]).name.startswith(("right_", "toss_"))])
-        self._hand_contacts = (self.model.geom_contype[self._hand].copy(), self.model.geom_conaffinity[self._hand].copy())
+        # The model is shared by every environment in the process. Take the solid contacts from the first environment that
+        # uses it: one made after a run that ended while the fingers were see-through would otherwise keep them see-through.
+        self._hand_contacts = _SOLID_CONTACTS.setdefault(id(m), (m.geom_contype[self._hand].copy(), m.geom_conaffinity[self._hand].copy()))
         self.ghost_until = None
 
     def _fingers_solid(self, solid: bool) -> None:
@@ -121,7 +130,7 @@ class RelayEnv(TossEnv):
         ball = d.xpos[i.ball_body].copy()
         if self.phase in ("box", "held"):
             held = self._held()
-            if held and ball[2] > 0.15:
+            if held and ball[2] > self.lifted_above:
                 self.phase = "held"
             elif self.phase == "held" and not held:
                 self.phase, self.release_time = "flying", self.time

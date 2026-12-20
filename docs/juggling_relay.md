@@ -298,8 +298,93 @@ Videos: `juggling_stage3_catch_calm.mp4` and `juggling_stage3_catch_pushes.mp4` 
 | `juggling/relay_catches.py` | Catches by push distance from the result logs |
 | `juggling/video.py` | Frames now kept compressed in memory (7-15 times smaller, exact): three views of three panels took about 6 GB per seed |
 
-A third version with a sloped trough, a high juggling toss and a new side camera was tried on branch `stage3-relay-v2`;
-its toss could not be planned within the FR3 joint speed limits (see that branch's guide, section 9).
+A third version with a sloped trough, a bigger toss and a corner camera was tried on branch `stage3-relay-v2` (that
+branch's guide, section 9). In four training rounds its policy finished at most 5 of 30 pushed relays; the pick-up from
+the trough's pad kept failing. Relay v3 (section 9 below) goes back to this second try instead.
+
+## 9. Relay v3: the bigger throw and a longer box, on top of catch practice (20 December 2026)
+
+Branch `stage3-relay-v3`, made from `stage3-relay` (the catch-practice policy above, 24 of 30 pushed relays). Catch
+practice changed only the skill that had been measured failing, on top of a pick-up that already worked; relay v2 changed
+the pick-up and lost its rounds to it. So v3 keeps everything of catch practice and changes two things:
+
+| | Stage 3, catch practice | Relay v3 |
+|---|---|---|
+| Throw | Rises 7.7 cm above where the ball leaves the fingers, 22 cm sideways to the cup (calm), 0.36 s | Relay v2's arc: rises 9.9 cm, 29 cm sideways (calm), 0.36 s. A new release pose, planned from the box |
+| Box | 26 x 16 cm inside, floor sloping 0.10 rad towards the low wall, four walls 5.4 cm high | 26 x 30 cm: the high end moves from y = -0.14 to 0.00 m. Same low wall, slope and width; the walls' tops follow the floor 4.6 cm above it (Stage 3's height at the low end), so the high wall is 8.4 cm high. Four walls |
+| Where the cup tips | 3 cm inside the high wall (y = -0.17 m) | 5 cm inside the new high wall (y = -0.05 m), 12 cm closer to where it catches; the ball rolls down to the low wall |
+| Kept | | The ball's place against the low wall (x within ±6 cm at the start), the pick-up and its stops (ready pose to the ball 0.8 s, lowering, closing, lifting), both cameras, the push at the release, the 0.3 s pass-through, no pause after the catch, the data recipe and the specs (`my_specs/juggling_relay/`) |
+
+![Stage 3 and relay v3 at the top of the first throw](juggling_results/relay3_scene_vs_stage3.png)
+
+**Why a new release pose.** Relay v2's pose cannot be thrown from the box: picking the ball at the low wall and swinging
+to that release needs 95–116% of the FR3 joint speed limits, depending on where the ball lies; leaving the arm's resting
+pose after the throw needs 181% in 0.8 s, and on the way the fingers touch the waiting cup. The release search
+(`toss_search.py --variant relay3`) uses v2's arc targets (planned rise 12.5 cm, at least 30 cm sideways, flight
+0.32–0.45 s) and checks the whole cycle the script runs: from the resting pose through the ready pose to the ball at
+−6, 0 and +6 cm along the low wall, then the throw, within 95% of the joint speed limits and without touching the cup.
+Two non-pick-up moves get more time: resting pose to ready pose 1.2 s (was 0.8 s) and the wind-up after the lift 1.2 s
+(was 1.0 s). With 2 workers on the laptop for 6 min plus refining: 10 usable poses. The best (stored in `RELAY3`):
+release at (0.609, −0.018, 0.656), flight 0.377 s, at most 94% of the joint speed limits, planned peak hand speed
+2.02 m/s (relay v2's pose: 2.05 m/s planned).
+
+**Where the check runs.** The script steers from the simulator's state, not from the camera images, so its check does
+not depend on the machine: the laptop re-run of relay v2's gate came out exactly as on the cloud, camera counts included
+(that branch's guide, section 9). The release search and the check therefore ran on the laptop. Everything the policy
+sees or is judged on (recording, training, selection, evaluation) runs on one cloud instance, because the two renderers
+differ in 3.5–5.7% of the pixels and that changed relay v2's policy (5 of 30 on the cloud, 0 of 30 on the laptop). The
+cloud job runs the check again first and stops if any run differs from the laptop's (`brev/check_compare.py`).
+
+**Script check** (`python -m juggling.relay3_check --seeds 20000-20029 --gust 0.08 --workers 2 --out relay3_check_30.json`,
+laptop, 4.5 min; 30 pushed selection runs with pushes up to 8 cm):
+
+| | Relay v3 | Target |
+|---|---|---|
+| Runs reaching 3 cycles | **30 / 30**, in 26.4–26.5 s each | at least 28 |
+| Rise above where the ball leaves the fingers | 9.9 cm in all 90 throws | at least 9 cm |
+| Sideways, release to the cup's height (with pushes) | 21–39 cm, median 30.1 cm | median at least 28 cm |
+| Flight time | 0.36 s | |
+| Measured peak hand speed | 1.92 m/s | |
+| Toss arm joint speeds | at most 94.5% of the limits | within 95% |
+| Where the 90 tipped balls stopped | against the low wall, within 0.23 cm of the box's middle, at most 0.72 s after leaving the cup | inside the ±6 cm where episodes start |
+| Arms touching each other or the box | never | never |
+| Cameras (seeds 20000–20004) | `front` saw the ball in all 270 flight frames, the side camera in 17%; some camera saw it in all 5,287 frames while it was out of the cup | `front` sees the flight |
+
+The cup tips at the box's middle in x, as in Stage 3, so every ball after the first is picked within a few millimetres of
+the middle; only the first ball starts anywhere within ±6 cm.
+
+Calm throws (seeds 20000–20001, 6 throws each, `--gust 0`):
+
+| | Rise above where the ball leaves the fingers | Sideways | Flight | Top of the arc |
+|---|---|---|---|---|
+| Stage 3 (catch practice) | 7.7 cm | 21.7–22.5 cm | 0.36 s | 0.81 m |
+| **Relay v3** | **9.9 cm** | **28.5–29.2 cm** | 0.36 s | 0.78 m |
+| Relay v2 (its gate, with pushes) | 9.9–10.2 cm | median 30.5 cm | 0.37 s | |
+
+The v3 throw rises about 30% more above the hand and goes about 30% farther sideways, like relay v2's. Its top is 3 cm
+lower than Stage 3's because it is released 6 cm lower (0.656 m against 0.719 m).
+
+**Joint speeds.** The check also measures how fast the joints really turn in the simulation (the simulator does not
+enforce the limits). On the same two pushed runs (seeds 20000–20001), Stage 3's script went over the limits too: its
+toss arm reached 163% (joint 4, leaving the resting pose) and its cup arm 157–210% (joint 2 as the cup starts back after
+the catch, joint 7 while tipping). In v3 the toss arm stays at 94%; the cup arm's return and tip are Stage 3's moves and
+still go over (157–179% on those two runs, at most 180% over the 30). On a real FR3 they would need to be
+slower.
+
+| File | What it does |
+|---|---|
+| `juggling/relay3_env.py` | `RELAY3` (the throw, the box, the tip point, the timings) and the environment and script classes; `classes(variant)` |
+| `juggling/scene.py` (`box_wall_above_floor`) | Box walls whose tops follow the sloped floor |
+| `juggling/toss_search.py --variant relay3` | Release search from the box, checking the whole cycle |
+| `juggling/relay3_check.py` | Script check: cycles, arc, joint and hand speeds, where tipped balls stop, contacts, cameras; `--stage3` runs Stage 3 for comparison |
+| `juggling/relay_record.py`, `relay_evaluate.py`, `video.py` `--variant relay3` | Recording, evaluation and films of v3 |
+| `juggling/brev/` | `setup_v3.sh`, `pipeline_v3.sh`, `check_compare.py`, `hf_sync.py` (uploads to a private Hugging Face repo) |
+| `tests/test_relay3.py` | The low wall is Stage 3's; only the throw and the box differ |
+
+From `stage3-relay-v2`, unchanged: `toss_plan.py` (options for a pose to pass through and where the grasp search
+starts; Stage 3 does not use them), `relay_expert.py` (`GRASP_FROM_READY`) and `relay_env.py` (fingers made solid again
+in every new environment after a run that ended while they were see-through). Stage 3's relay and toss tests pass with
+them (9 of 9).
 
 The bounce calibration in `throws.py` and the confidence interval in `evaluate.py` are adapted from Mini PAC-MAN, an
 earlier group course project (ICT PAI, November 2026).
