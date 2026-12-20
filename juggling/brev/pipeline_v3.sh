@@ -6,10 +6,10 @@
 # The rounds differ only in their variant (juggling/relay3_env.py):
 #   tmux new -d -s r0 'bash ~/Juggling-Relay-Arm/juggling/brev/pipeline_v3.sh v3r0 relay'   # round 0: catch practice
 #   tmux new -d -s r2 'bash ~/Juggling-Relay-Arm/juggling/brev/pipeline_v3.sh v3r2 v3r2'    # round 2: + speed limits + arc
-# Two rounds share the instance, so each uses W=8 processes by default.
+# Two rounds share the instance (GCP g2-standard-32: one L4, 32 vCPUs, 128 GB), so each uses W=15 processes by default.
 # A finished stage leaves ~/jobs/<prefix>_done_<stage>, so a rerun goes on from the stage that stopped.
 set -uo pipefail
-P=${1:?prefix}; VARIANT=${2:?variant}; FIRST_SEED=${3:-6400}; W=${4:-8}
+P=${1:?prefix}; VARIANT=${2:?variant}; FIRST_SEED=${3:-6400}; W=${4:-15}
 FULL=50; CATCH=150
 J=~/jobs; R=~/juggling/results; T=~/juggling/train/act_$P/checkpoints
 LAPTOP_CHECK=${LAPTOP_CHECK:-check30_$VARIANT.json}  # the laptop's check, copied into results/ before the start
