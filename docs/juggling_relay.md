@@ -832,7 +832,7 @@ every frame out of the cup, no new rests (the rest at the ball lasts up to 0.66 
 from its own checkout, from 21:44, while round 3 finished its evaluation and videos (done 22:15; videos
 `juggling_v2c_{calm,pushes}{,_front,_top}.mp4`).
 
-### Round 4: the gentler lift (20-21 December 2026, night)
+### Round 4: the gentler lift (20 December 2026, early morning)
 
 Same job as round 3 (`brev/pipeline3.sh v2d 7700`, from its own checkout at commit daf5051), with one change: the lift
 takes 1.0 s instead of 0.5 s. New seeds for the recording (7700 on), new names (`v2d_*`).
@@ -917,7 +917,7 @@ in a video do not always end as in the evaluation of the same seed: round 4's po
 the calm video but 1 in the calm evaluation, and 4 cycles with pushes in the evaluation but fewer than 3 in the pushed
 video. The script and the still cup end the same way in both. Not looked into.
 
-### End of the cloud run (21 December 2026, morning)
+### End of the cloud run (20 December 2026, morning)
 
 Every file went to the private Hugging Face repo `Physical-AI-G3-2026-Fall/juggling-v2-round3-work` (model repo:
 checkpoints, results, videos, job logs; dataset repo: `v2c_catch`, `v2d_catch` and their stores) while it was written:
