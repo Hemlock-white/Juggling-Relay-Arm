@@ -420,6 +420,128 @@ each other or the box, and the `front` camera saw the ball in 99.6–100% of the
   202 and 196 of about 7,800): mostly while tipping and tipping back, where the script's targets lead the planned motion
   by 0.1 s of speed, plus hard catches and the start of the move to the tip point. The toss arm was never held back.
 
+### The cloud run (20–21 December 2026)
+
+Brev instance (GCP g2-standard-32: one NVIDIA L4 with 22 GB usable, 32 vCPUs, 128 GB RAM), two rounds at a time, 15
+processes each. Every file is uploaded to the private Hugging Face repo `Physical-AI-G3-2026-Fall/juggling-v3-work` as it
+is written (`brev/hf_sync.py`). Times below are local (UTC+8).
+
+- **Script check on the instance:** in every round the same as the laptop's, run by run (cycles, failures, times, joint
+  speeds, contacts). The arc and stop numbers differed only in the last digits (at most 3e-10 m), which the first,
+  exact comparison counted as a difference and stopped both rounds at 20:13; the comparison now allows 1e-6
+  (`brev/check_compare.py`). The camera counts differ, as expected from the renderer: the side camera saw the ball in
+  21% of the flight frames on the instance against 11% on the laptop (round 0).
+- **Out of GPU memory once:** the two trainings hold 9.0 and 9.9 GB; both rounds started their 8,000-step selection at the
+  same moment and the second one did not fit. Only the selections crashed; they ran again after training. Since then
+  policy evaluations take turns on the GPU (`flock` in `pipeline_v3.sh`).
+- **Training:** about 2.8 steps/s per round with two at a time, 2 h 20 min to 24,000 steps.
+
+| Round | Episodes (full + catch clips) | Frames | Attempts | Specs (landing 3 x 3, ball 3 cells) |
+|---|---|---|---|---|
+| 0 | 50 + 150 | 31,550 | 205 | met |
+| 1 | 50 + 150 | 38,041 | 205 | met |
+| 2 | 50 + 150 | 37,997 | 200 | met |
+| 3 | 50 + 150 | 36,822 | 200 | met |
+
+Round 0's dataset has the same counts as `relay_catch` on the laptop (200 episodes, 31,550 frames, 205 attempts): the
+same episodes, drawn by the instance's renderer. Its training is the same as well: the validation error was 0.0452,
+0.0411, 0.0303, 0.0289 and 0.0283 at 4,000 to 20,000 steps, against 0.0458, 0.0405, 0.0320, 0.0289 and 0.0283 on the
+laptop.
+
+**Choosing the checkpoint** (30 pushed selection runs reaching 3 cycles, seeds 20000–20029):
+
+| Checkpoint | Round 0, replan 1 | Round 0, replan 5 | Round 2, replan 1 | Round 2, replan 5 |
+|---|---|---|---|---|
+| 8,000 | 0 | 0 | 0 | 2 |
+| 12,000 | 1 | 5 | 3 | 2 |
+| 16,000 | 0 | 16 | 0 | 6 |
+| 20,000 | 8 | 3 | 0 | **15** |
+| 24,000 | 16 | **21** | 2 | 8 |
+
+On the laptop, catch practice's checkpoints at replan 1 gave 0, 18, 0 and 27 of 30 at 8,000–20,000 steps. With the same
+data and the same validation error, the instance's 20,000-step checkpoint finishes 8.
+
+**Evaluation** (30 runs of 60 s, seeds 10000–10029, the same as every earlier round):
+
+| Controller | With pushes: 3 cycles reached | Mean cycles | Calm: 3 cycles reached | Mean cycles | Pushed catches |
+|---|---|---|---|---|---|
+| Catch practice on the laptop (19 December, for reference) | 24 / 30 (63–91%) | 5.2 | 24 / 30 (63–91%) | 5.1 | 156/157 |
+| **Round 0**: catch practice on the instance (24,000 steps, replan 5) | **12 / 30** (25–58%) | 2.3 | **17 / 30** (39–73%) | 4.2 | 68/87 |
+| **Round 2**: + speed limits + bigger throw (20,000 steps, replan 5) | **14 / 30** (30–64%) | 2.5 | **11 / 30** (22–54%) | 2.1 | 74/96 |
+| Script, rounds 0 / 2 | 30 / 30 | 7.0 / 5.0 | 30 / 30 | 7.0 / 5.0 | 210/210, 150/150 |
+| Cup held still, rounds 0 / 2 | 0 / 30 | 0.6 | 30 / 30 | 7.0 / 5.0 | 19/49, 18/48 |
+
+The failures that ended the runs (a run that has reached 3 cycles goes on until a failure or 60 s): round 0 with pushes
+19 missed catches and 7 failed pick-ups, calm 2 and 12; round 2 with pushes 22 missed catches, calm 25, and no failed
+pick-up in either.
+
+| Push | Round 0 | Round 2 | Cup held still (round 0) |
+|---|---|---|---|
+| under 4 cm | 16/17 | 14/18 | 7/7 |
+| 4 to 8 cm | 41/51 | 44/54 | 12/29 |
+| over 8 cm | 11/19 | 16/24 | 0/13 |
+
+- **The same recipe catches worse on the instance.** The script and the still cup came out the same on both machines (the
+  still cup caught 19 of 49 pushed tosses on both); the policy did not: 68 of 87 pushed catches against 156 of 157. The
+  difference is in the images (another renderer) and the training run, not in the data or the validation error. So
+  catch practice's 24 of 30 depended on the machine and the run, and round 0 is the reference for rounds 1–3.
+- **Round 2 is level with round 0 with pushes and lower calm**, within each other's intervals. Its policy never failed a
+  pick-up; every failure is a missed catch. Round 1 (speed limits without the bigger throw) separates the two changes.
+- **Round 3 keeps the bigger throw.** The rule was that round 3 keeps it if round 2 finishes at least 20 of 30 pushed runs,
+  a bar set against the laptop's 24 of 30 before round 0 was known. Round 2 finished 14, so the job started round 3
+  without it (`v3r3b`; it recorded 200 episodes and trained for 2 minutes). Against round 0 on the same machine (12 of 30)
+  the bigger throw did not make the pushed relay worse, so round 3 was restarted with the throw and the box (`v3r3`), at
+  23:42 on 20 December, by the user's decision.
+
+**Rounds 1 and 3.** Their 8,000-step selections hung: with the two trainings holding 20.2 of the 22 GB, one rendering
+process of the selection could not be created (`Offscreen framebuffer is not complete`), and `evaluate.run` waits for
+answers from every process, so it waited for the dead one. Both selections were stopped at 01:04 on 21 December; the
+trainings went on, and the full selection ran after training. `evaluate.run` should stop when a process dies; not
+changed during the run.
+
+| Checkpoint | Round 1, replan 1 | Round 1, replan 5 | Round 3, replan 1 | Round 3, replan 5 |
+|---|---|---|---|---|
+| 8,000 | 0 | 0 | 0 | 0 |
+| 12,000 | 2 | 0 | 0 | 7 |
+| 16,000 | 0 | 0 | 2 | 13 |
+| 20,000 | 1 | 14 | 0 | **23** |
+| 24,000 | 10 | **23** | 0 | 17 |
+
+In all four cloud rounds re-planning every 5 steps chose better than every step (catch practice on the laptop: every
+step, 27 of 30).
+
+**All rounds** (evaluation seeds 10000–10029; the script finished 30 of 30 and the still cup 0 of 30 with pushes in every
+round):
+
+| Round | Change | Checkpoint | With pushes: 3 cycles reached | Calm | Pushed catches | Failures with pushes |
+|---|---|---|---|---|---|---|
+| 0 | none (catch practice on the instance) | 24,000, replan 5 | 12 / 30 (25–58%) | 17 / 30 (39–73%) | 68/87 | 19 missed catches, 7 failed picks |
+| 1 | + FR3 speed limits | 24,000, replan 5 | **25 / 30** (66–93%) | **29 / 30** (83–99%) | 127/132 | 5 missed catches, 3 failed picks |
+| 2 | + bigger throw | 20,000, replan 5 | 14 / 30 (30–64%) | 11 / 30 (22–54%) | 74/96 | 22 missed catches |
+| 3 | + longer box | 20,000, replan 5 | **22 / 30** (56–86%) | **29 / 30** (83–99%) | 109/124 | 15 missed catches |
+
+| Push | Round 0 | Round 1 | Round 2 | Round 3 |
+|---|---|---|---|---|
+| under 4 cm | 16/17 | 23/23 | 14/18 | 19/22 |
+| 4 to 8 cm | 41/51 | 78/80 | 44/54 | 66/73 |
+| over 8 cm | 11/19 | 26/29 | 16/24 | 24/29 |
+
+- **Goals 1 and 2 are met with the speed limits on.** Round 3 has the bigger throw (9.9 cm rise, 30 cm sideways) and the
+  30 cm box with four walls, keeps every joint within the FR3 speed limits, and its policy finished 22 of 30 pushed
+  relays (the agreed bar: 20) and 29 of 30 calm ones; the script finished 30 of 30.
+- **The speed limits did not make it harder.** Round 1 finished 25 of 30 against round 0's 12; the intervals do not
+  overlap. Why it is better is not known. Its cycles are slower (30–32 s for 3 cycles against 24 s), so its datasets have
+  20% more frames, and the cup's moves after the catch, which the policy has to copy, are slower.
+- **Differences between rounds are not reliable below about 12 of 30.** Round 0 and catch practice on the laptop had the
+  same episodes and the same validation error and finished 12 and 24. Round 3 (round 2 plus the box) finished 22 against
+  round 2's 14. So the throw and the box cost at most a few runs (round 3 against round 1: 22 against 25), but one
+  training run per round cannot say more. Rounds 0 and 2 were trained at the same time, and so were rounds 1 and 3; no
+  reason is known why that would matter.
+- **What fails.** In the speed-limited rounds the policy hardly fails a pick-up (3, 0 and 0 with pushes; round 0: 7);
+  almost every failure is a missed catch, most with pushes over 4 cm.
+- **Not done:** the acceleration limits (10 rad/s²) are not enforced: the throw reaches about 12–13 rad/s² and the tip
+  more. Goal 3 (two balls) was to start only if goals 1 and 2 were met before 20:00 on 20 December; it was not started.
+
 | File | What it does |
 |---|---|
 | `juggling/relay3_env.py` | `RELAY3` (the throw, the box, the tip point, the timings), the round configs `ROUND1`–`ROUND3B`, and `classes(variant)` |
