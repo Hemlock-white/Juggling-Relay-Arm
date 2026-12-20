@@ -911,3 +911,18 @@ problem (29/34 with pushes, 9 of 10 over 8 cm). 3 to 5 runs per evaluation lose 
 **Possible next steps** (each would need a decision): a lower end wall (now 2.2 cm, above the ball's centre), so that a
 finger slightly off towards it does not land on it; tracing round 4's first picks, which start from the episode's start
 pose rather than after a throw; more pick practice from the start pose.
+
+**Videos** (`juggling_v2c_*`, `juggling_v2d_*`, three angles each; seeds 10000 and 10001, as before). The policy's runs
+in a video do not always end as in the evaluation of the same seed: round 4's policy completes 3 cycles of seed 10000 in
+the calm video but 1 in the calm evaluation, and 4 cycles with pushes in the evaluation but fewer than 3 in the pushed
+video. The script and the still cup end the same way in both. Not looked into.
+
+### End of the cloud run (21 December 2026, morning)
+
+Every file went to the private Hugging Face repo `Physical-AI-G3-2026-Fall/juggling-v2-round3-work` (model repo:
+checkpoints, results, videos, job logs; dataset repo: `v2c_catch`, `v2d_catch` and their stores) while it was written:
+483 files, 10.6 GB. Both repos were then downloaded to the laptop's `~/juggling` (same layout: `train/`, `results/`,
+`datasets/`, `stores/`, `jobs/`) and every file's sha256 was compared with the instance: 482 of 483 the same; the
+uploader's own log had gained lines after its last upload (`jobs/hf_sync_final.log` is the instance's last version).
+Ledger and manifest: `~/juggling/jobs/hf_uploaded.json`, `final_manifest.json`. Then `hf auth logout` on the instance
+(token file gone, "Not logged in") and the instance was deleted. The repos stay private.
