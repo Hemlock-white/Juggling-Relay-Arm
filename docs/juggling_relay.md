@@ -873,7 +873,7 @@ Catches with pushes (`v2d_catches.txt`): policy **29/34** (under 4 cm 4/6, 4-8 c
 19/49, script 239/239.
 
 Pick attempts (`v2d_act_*_picks.jsonl`, `v2d_pick_cells.txt`): the first pick was lifted in 16 of 30 runs, pushed and
-calm (round 3: 22); every later pick, of a ball that rolled down the trough, in 23 of 25 pushed and 10 of 13 calm (round
+calm (round 3: 22); every later pick, of a ball that rolled down the trough, in 24 of 29 pushed and 11 of 14 calm (round
 3: 6 of 14 and 8 of 16). All picks started in covered cells (`v2d_picks_compare.txt`: 59/59 and 44/44). Every pick,
 pushed, lifted / attempts per cell:
 
@@ -897,7 +897,7 @@ front: correlation -0.37) more than with its distance from the end wall (-0.13);
 | Calm | 6/30 | 2/30 | 2/30 | 24/30 |
 | Catches with pushes | 47/60 | 14/19 | 29/34 | 156/157 |
 | First pick lifted (evaluation, pushed) | not logged (12 failed picks in all) | 22/30 | 16/30 | 24/30 |
-| Later picks lifted (pushed) | not logged | 6/14 | 23/25 | none failed |
+| Later picks lifted (pushed) | not logged | 6/14 | 24/29 | none failed |
 
 Re-planning after every step: 0/30 at every checkpoint of rounds 3 and 4 (24 selection runs). The policy no longer
 stalls (it moves through the whole pick-up, traced at round 3's 12k), but it fails more picks than with re-planning every
@@ -905,7 +905,7 @@ stalls (it moves through the whole pick-up, traced at round 3's 12k), but it fai
 
 **What still fails.** The first pick: 14 of 30 in round 4. The policy finds the ball (round 3: 0.4 cm off on average when it
 closes) but does not yet grip it reliably; in round 3 it lifted before the fingers held the ball, and round 4's gentler
-lift made the later picks reliable (23 of 25) but not the first. Not traced for round 4. The catch is no longer the
+lift made the later picks more reliable (24 of 29) but not the first. Not traced for round 4. The catch is no longer the
 problem (29/34 with pushes, 9 of 10 over 8 cm). 3 to 5 runs per evaluation lose the ball off the table.
 
 **Possible next steps** (each would need a decision): a lower end wall (now 2.2 cm, above the ball's centre), so that a
