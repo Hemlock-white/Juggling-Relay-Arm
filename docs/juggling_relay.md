@@ -440,7 +440,8 @@ is written (`brev/hf_sync.py`). Times below are local (UTC+8).
   check stores (`stores/v3r*_catch`) were not uploaded, because `hf_sync.py` looked for the stores folder only when it
   started, before the first check made it; they were copied to the laptop over ssh (35 files, sha256 checked), and
   `hf_sync.py` now looks on every pass. Videos: `juggling_v3r{0,1,2,3}_{calm,pushes}{,_front,_top}.mp4` (seeds 10000 and
-  10001) in `final/juggling_results/`.
+  10001) in `final/juggling_results/`. The instance was gone a few minutes after the download was checked (not deleted
+  from the laptop), before `hf auth logout` could run there.
 
 | Round | Episodes (full + catch clips) | Frames | Attempts | Specs (landing 3 x 3, ball 3 cells) |
 |---|---|---|---|---|
