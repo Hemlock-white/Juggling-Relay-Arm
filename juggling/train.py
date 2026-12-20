@@ -149,6 +149,8 @@ def main() -> None:
     parser.add_argument("--dataset", required=True)
     parser.add_argument("--name", required=True)
     parser.add_argument("--steps", type=int, default=20000)
+    parser.add_argument("--stop-at", type=int, help="Stop after this step but keep the learning-rate schedule of --steps (Stage 3's catch-practice run "
+                        "ended at about 23,500 of 32,000 steps; relay v3 rounds stop at 24,000 to match).")
     parser.add_argument("--batch-size", type=int, default=32)
     parser.add_argument("--lr", type=float, default=1e-4)
     parser.add_argument("--backbone-lr", type=float, default=5e-5)
@@ -208,7 +210,8 @@ def main() -> None:
 
     policy.train()
     running, clock = [], time.time()
-    for step in range(1, args.steps + 1):
+    last = min(args.steps, args.stop_at or args.steps)
+    for step in range(1, last + 1):
         index = train_index[torch.randint(len(train_index), (args.batch_size,), device=device)]
         batch = pre(store.batch(index, args.chunk, args.single_image, args.brightness))
         with torch.autocast("cuda", dtype=torch.bfloat16):
@@ -220,7 +223,7 @@ def main() -> None:
         schedule.step()
         if step % 10 == 0:
             running.append(parts["l1_loss"])
-        if step % 500 == 0 or step == args.steps:
+        if step % 500 == 0 or step == last:
             record = {
                 "step": step, "train_l1": float(np.mean(running)), "val_l1": validation_loss(), "kl": parts.get("kld_loss"),
                 "steps_per_s": round((500 if step % 500 == 0 else step % 500) / (time.time() - clock), 2), "minutes": round((time.time() - start) / 60, 1),
@@ -230,7 +233,7 @@ def main() -> None:
             log.flush()
             print(json.dumps(record), flush=True)
             running, clock = [], time.time()
-        if step % args.save_every == 0 or step == args.steps:
+        if step % args.save_every == 0 or step == last:
             save(step)
     print(f"Finished in {(time.time() - start) / 60:.1f} min: {out}")
 

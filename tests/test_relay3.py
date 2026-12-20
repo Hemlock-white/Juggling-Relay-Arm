@@ -42,3 +42,30 @@ def test_only_throw_and_box_change():
     p, q = RELAY3.toss_plan, DEFAULT.toss_plan
     assert abs((RELAY3.relay.approach - p.leave) - DEFAULT.relay.approach / 2) < 1e-9
     assert (p.lower, p.close, p.approach_height, p.lift) == (q.lower, q.close, q.approach_height, q.lift)
+
+
+def _differences(a, b, prefix="") -> set[str]:
+    """Names of the config fields that differ between two configs (dataclasses, recursively)."""
+    from dataclasses import fields, is_dataclass
+
+    out = set()
+    for f in fields(a):
+        x, y = getattr(a, f.name), getattr(b, f.name)
+        if is_dataclass(x):
+            out |= _differences(x, y, f"{prefix}{f.name}.")
+        elif x != y:
+            out.add(prefix + f.name)
+    return out
+
+
+def test_rounds_change_one_thing_each():
+    from juggling.relay3_env import ROUND1, ROUND2, ROUND3, ROUND3B
+
+    # Round 1: the speed limits (the limiter, the script planning within them, slower tip and leave).
+    assert _differences(DEFAULT, ROUND1) == {"relay.speed_limit", "relay.plan_speed", "relay.tip", "relay.approach", "toss_plan.leave"}
+    # Round 2: the bigger throw only.
+    assert {d.split(".")[0] for d in _differences(ROUND1, ROUND2)} == {"toss_plan", "relay"}
+    assert _differences(ROUND1, ROUND2) & {f"relay.{k}" for k in ("speed_limit", "plan_speed", "tip", "tip_point")} == set()
+    # Round 3: the longer box and where the cup tips into it.
+    assert _differences(ROUND2, ROUND3) == {"toss.box_centre", "toss.box_inner", "toss.box_wall_above_floor", "relay.tip_point"}
+    assert _differences(ROUND1, ROUND3B) == {"toss.box_centre", "toss.box_inner", "toss.box_wall_above_floor", "relay.tip_point"}

@@ -22,6 +22,7 @@ import mujoco
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
+from .relay3_env import VARIANTS
 from .config import WORK_DIR
 from .env import CatchEnv
 from .evaluate import ActController
@@ -124,7 +125,7 @@ def main() -> None:
     parser.add_argument("--slow", type=int, default=SLOW, help="1 = real time, 2 = half speed")
     parser.add_argument("--replan", type=int, default=5)
     parser.add_argument("--views", nargs="+", choices=("video", "front", "top"), default=["video"], help="Camera angles, one file each")
-    parser.add_argument("--variant", choices=("relay", "relay3"), default="relay", help="Relay only. relay3: relay v3 (bigger throw, longer box).")
+    parser.add_argument("--variant", choices=VARIANTS, default="relay", help="Relay only: see relay3_env.CONFIGS.")
     args = parser.parse_args()
 
     controllers = [(t, c if c in ("expert", "still", "blind") else ActController(Path(c), args.replan, False)) for t, c in args.panel]

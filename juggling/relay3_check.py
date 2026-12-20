@@ -60,21 +60,17 @@ def run_seed(seed: int) -> dict:
     import mujoco
 
     from .env import CAMERAS
-    from .relay3_env import RELAY3, RelayEnv3, RelayExpert3
     from .toss_plan import SPEED
 
-    args = _ARGS
-    if args.stage3:
-        from .config import DEFAULT
-        from .relay_env import RelayEnv
-        from .relay_expert import RelayExpert
+    from .relay_env import RelayEnv
+    from .relay3_env import CONFIGS, classes
 
-        cfg, env_class, expert_class = DEFAULT, RelayEnv, RelayExpert
-    else:
-        cfg = with_search_pose(RELAY3, args.pose)[0] if args.pose else RELAY3
-        env_class, expert_class = RelayEnv3, RelayExpert3
-    env = env_class(cfg, render=False)
-    expert = expert_class(env)
+    args = _ARGS
+    cfg = CONFIGS[args.variant]
+    if args.pose:
+        cfg = with_search_pose(cfg, args.pose)[0]
+    env = RelayEnv(cfg, render=False)
+    expert = classes(args.variant)[1](env)
     m, d, i = env.model, env.data, env.ids
     t = cfg.toss
     cameras = seed in seeds(args.camera_seeds)
@@ -148,7 +144,8 @@ def run_seed(seed: int) -> dict:
     if cameras:
         renderer.close()
     run = {"seed": seed, "cycles": env.cycles, "failure": env.failure, "time": round(env.time, 2), "peak_hand_speed": round(peak, 3),
-           "joint_speed_share": {"cup arm": round(float(share[0]), 3), "toss arm": round(float(share[1]), 3)}, "fastest": where, "cameras": cameras}
+           "joint_speed_share": {"cup arm": round(float(share[0]), 3), "toss arm": round(float(share[1]), 3)}, "fastest": where, "cameras": cameras,
+           "speed_limit_held_back_steps": {"cup arm": env.limited[0], "toss arm": env.limited[1]}}
     print(run, flush=True)
     return {"run": run, "arcs": arcs, "stops": stops, "seen": seen, "contacts": contacts}
 
@@ -160,9 +157,10 @@ def main() -> None:
     parser.add_argument("--cycles", type=int, default=3)
     parser.add_argument("--pixels", type=int, default=5)
     parser.add_argument("--camera-seeds", default="20000-20004", help="Check the cameras on these runs (the slow part).")
-    parser.add_argument("--pose", help="file.json:k from the release search, instead of the pose in relay3_env.RELAY3.")
+    parser.add_argument("--pose", help="file.json:k from the release search, instead of the pose in the variant's config.")
     parser.add_argument("--workers", type=int, default=2)
-    parser.add_argument("--stage3", action="store_true", help="Run Stage 3's relay instead (a baseline for the same measurements).")
+    parser.add_argument("--variant", default="relay3", help="relay (Stage 3), relay3, or a relay v3 round: v3r1, v3r2, v3r3, v3r3b (relay3_env.CONFIGS).")
+    parser.add_argument("--stage3", action="store_true", help="Same as --variant relay.")
     parser.add_argument("--out", required=True)
     args = parser.parse_args()
     out = WORK_DIR / "results" / args.out
@@ -170,14 +168,11 @@ def main() -> None:
         raise SystemExit(f"{out} exists; choose another --out")
 
     from .env import CAMERAS
-    from .relay3_env import RELAY3
+    from .relay3_env import CONFIGS
 
     if args.stage3:
-        from .config import DEFAULT
-
-        cfg, pose = DEFAULT, None
-    else:
-        cfg, pose = with_search_pose(RELAY3, args.pose) if args.pose else (RELAY3, None)
+        args.variant = "relay"
+    cfg, pose = with_search_pose(CONFIGS[args.variant], args.pose) if args.pose else (CONFIGS[args.variant], None)
     with mp.get_context("spawn").Pool(args.workers, _init, (args,)) as pool:
         parts = pool.map(run_seed, seeds(args.seeds), chunksize=1)
     runs = [p["run"] for p in parts]
@@ -192,10 +187,12 @@ def main() -> None:
     a = {k: np.array([x[k] for x in arcs]) for k in ("rise", "sideways", "flight_time")}
     sx = np.array([s["x"] for s in stops])
     summary = {
-        "pose": "Stage 3 (config.DEFAULT)" if args.stage3 else (args.pose or "relay3_env.RELAY3"), "search_entry": pose, "runs": len(runs), "reached": sum(r["cycles"] >= args.cycles for r in runs),
+        "variant": args.variant, "pose": args.pose or "from the variant's config", "search_entry": pose, "runs": len(runs), "reached": sum(r["cycles"] >= args.cycles for r in runs),
         "gust": args.gust, "failures": [r["failure"] for r in runs if r["failure"]],
         "peak_hand_speed": max(r["peak_hand_speed"] for r in runs),
         "joint_speed_share": {arm: max(r["joint_speed_share"][arm] for r in runs) for arm in ("cup arm", "toss arm")},
+        "speed_limit_held_back_steps": {arm: sum(r["speed_limit_held_back_steps"][arm] for r in runs) for arm in ("cup arm", "toss arm")},
+        "speed_limit": cfg.relay.speed_limit,
         "arc": {k: {"min": float(v.min()), "median": float(np.median(v)), "max": float(v.max())} for k, v in a.items()} if arcs else {},
         "throws": len(arcs),
         "stops": {

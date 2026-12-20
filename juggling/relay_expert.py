@@ -13,7 +13,7 @@ from .config import G
 from .expert import SERVO_LAG
 from .relay_env import RelayEnv, relay_plan_config
 from .expert import _min_jerk
-from .toss_plan import Quintic, Table, TossArm, plan_toss
+from .toss_plan import SPEED, Quintic, Table, TossArm, plan_toss
 
 
 class RelayExpert:
@@ -106,13 +106,21 @@ class RelayExpert:
         return q + SERVO_LAG * ik.joint_velocity(q, velocity)
 
     def _straight(self, q: np.ndarray, goal: np.ndarray, duration: float, dt: float = 0.01) -> Table:
-        """Move the upright cup along a straight line, so that it keeps clear of the resting toss arm."""
+        """Move the upright cup along a straight line, so that it keeps clear of the resting toss arm. With
+        ``relay.plan_speed`` (relay v3 rounds 1-3), the move is stretched until no joint needs more than that share of its
+        speed limit."""
         ik = self.env.cup_ik
         start, path = ik.cup_pose(q)[0], [q]
         for k in range(1, round(duration / dt) + 1):
             s, _ = _min_jerk(k * dt / duration)
             path.append(ik.solve(start + s * (goal - start), path[-1], iterations=30))
-        return Table(np.array(path), dt)
+        table = Table(np.array(path), dt)
+        share = self.env.cfg.relay.plan_speed
+        if share is not None and len(path) > 1:
+            needed = float((np.abs(np.diff(table.q, axis=0)) / dt / SPEED).max())
+            if needed > share:
+                return self._straight(q, goal, round(duration * needed / share + 0.05, 2), dt)
+        return table
 
     def _plan_return(self) -> None:
         env, r = self.env, self.env.cfg.relay

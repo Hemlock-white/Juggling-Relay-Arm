@@ -15,6 +15,7 @@ fingers the ball passes through for 0.3 s after a push, no pause after the catch
 from __future__ import annotations
 
 from dataclasses import replace
+from functools import partial
 
 from .config import DEFAULT, Config
 from .relay_env import RelayEnv
@@ -63,13 +64,41 @@ class RelayExpert3(RelayExpert):
     throw: from the arm's resting pose after it, the grasp search got stuck)."""
 
 
-VARIANTS = ("relay", "relay3")
+# ---- Relay v3 rounds: one change at a time, all on the same cloud instance ----------------------------------------
+# Round 0 is Stage 3's catch practice unchanged (variant "relay"). From round 1 on, the FR3 joint speed limits hold for
+# both arms: the environment holds back any joint target that would move faster (``relay.speed_limit``), and the script
+# plans within 95% of the limits. Measured before (docs section 9): Stage 3's toss arm needed 163% leaving its resting
+# pose (joint 4, 0.8 s) and its cup arm up to 210% on the way to the tip point and 157% while tipping (joint 7, 0.5 s).
+
+LIMITS = dict(
+    speed_limit=1.0, plan_speed=0.95,
+    # Tipping turns joint 7 by 2.2 rad; a smooth move needs 1.875 x 2.2 / (0.95 x 5.26 rad/s) = 0.83 s.
+    tip=0.85,
+)
+
+ROUND1 = replace(
+    DEFAULT,
+    # Resting pose -> ready pose: 1.4 s (Stage 3: 0.8 s at 163%); ready pose -> above the ball stays 0.8 s.
+    toss_plan=replace(DEFAULT.toss_plan, leave=1.4),
+    relay=replace(DEFAULT.relay, approach=2.2, **LIMITS),
+)
+"""Round 1: catch practice with the speed limits."""
+
+ROUND2 = replace(ROUND1, toss_plan=RELAY3.toss_plan, relay=replace(ROUND1.relay, approach=RELAY3.relay.approach))
+"""Round 2: round 1 with the bigger throw (relay v3's release pose and timings)."""
+
+ROUND3 = replace(ROUND2, toss=RELAY3.toss, relay=replace(ROUND2.relay, tip_point=RELAY3.relay.tip_point))
+"""Round 3 if round 2 passes: round 2 with the longer box (and the tip point in it)."""
+
+ROUND3B = replace(ROUND1, toss=RELAY3.toss, relay=replace(ROUND1.relay, tip_point=RELAY3.relay.tip_point))
+"""Round 3 if round 2 fails: round 1 with the longer box, Stage 3's throw."""
+
+CONFIGS = {"relay": DEFAULT, "relay3": RELAY3, "v3r1": ROUND1, "v3r2": ROUND2, "v3r3": ROUND3, "v3r3b": ROUND3B}
+VARIANTS = tuple(CONFIGS)
+_V3_THROW = ("relay3", "v3r2", "v3r3")
 
 
-def classes(variant: str) -> tuple[type[RelayEnv], type[RelayExpert]]:
-    """The environment and script of a variant: "relay" (Stage 3) or "relay3" (relay v3)."""
-    if variant == "relay3":
-        return RelayEnv3, RelayExpert3
-    if variant != "relay":
-        raise ValueError(variant)
-    return RelayEnv, RelayExpert
+def classes(variant: str):
+    """The environment (called as ``Env(render=...)``) and the script class of a variant."""
+    cfg = CONFIGS[variant]
+    return partial(RelayEnv, cfg), (RelayExpert3 if variant in _V3_THROW else RelayExpert)

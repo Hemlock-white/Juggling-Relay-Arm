@@ -20,6 +20,7 @@ import time
 
 import numpy as np
 
+from .relay3_env import VARIANTS
 from .config import DEFAULT, DEMO_SEEDS, WORK_DIR
 from .coverage import balanced_cells
 
@@ -98,7 +99,7 @@ def main() -> None:
     parser.add_argument("--workers", type=int, default=3)
     parser.add_argument("--overwrite", action="store_true")
     parser.add_argument("--clips", type=int, default=0, help="Catch-practice episodes to add after the full cycles.")
-    parser.add_argument("--variant", choices=("relay", "relay3"), default="relay", help="relay3: relay v3 (bigger throw, longer box).")
+    parser.add_argument("--variant", choices=VARIANTS, default="relay", help="relay3 and the relay v3 rounds v3r1-v3r3b: see relay3_env.CONFIGS.")
     args = parser.parse_args()
 
     from lerobot.datasets.lerobot_dataset import LeRobotDataset
