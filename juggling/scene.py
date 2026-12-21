@@ -74,7 +74,9 @@ def _add_box(world: mujoco.MjsBody, cfg: Config) -> None:
 
 
 def build_spec(cfg: Config = DEFAULT, task: str = "catch") -> mujoco.MjSpec:
-    """``task`` is "catch" (Stage 1) or "toss" (Stage 2: adds the box, a stronger grip and wider cameras)."""
+    """``task`` is "catch" (Stage 1), "toss" (Stage 2: adds the box, a stronger grip and wider cameras) or "relay"
+    (Stage 3: as "toss", but the second camera looks from the side, where the ball's place in the box is easy to see; it
+    keeps the name "overhead" so that the recorder and trainer stay the same)."""
     spec = mujoco.MjSpec.from_file(str(MENAGERIE_DIR / "franka_fr3_duo" / "fr3_duo.xml"))
     spec.modelname = "juggling_relay"
     spec.option.timestep = cfg.sim.timestep
@@ -118,7 +120,7 @@ def build_spec(cfg: Config = DEFAULT, task: str = "catch") -> mujoco.MjSpec:
         friction=[0.6, 0.005, 0.002], solref=[-b.contact_stiffness, -damping_for_restitution(b.restitution, cfg.sim.timestep, b.contact_stiffness)],
     )
 
-    if task == "toss":
+    if task in ("toss", "relay"):
         _add_box(world, cfg)
         spec.body("toss_hand").add_site(name="toss_tcp", pos=[0, 0, cfg.toss.tcp], size=[0.004] * 3, group=4)
         # Position control in metres of finger travel, strong enough to hold the ball during the swing.
@@ -127,7 +129,10 @@ def build_spec(cfg: Config = DEFAULT, task: str = "catch") -> mujoco.MjSpec:
         grip.gainprm[0], grip.biasprm[1], grip.biasprm[2] = stiffness, -stiffness, -100.0
         grip.ctrlrange, grip.forcerange = [-0.04, 0.04], [-2 * cfg.toss.grip_force, 2 * cfg.toss.grip_force]
         _add_camera(world, "front", position=[2.15, 0.0, 1.25], target=[0.55, 0.0, 0.45], fovy=44)
-        _add_camera(world, "overhead", position=[0.62, 0.02, 2.05], target=[0.60, 0.02, 0.3], fovy=34)
+        if task == "relay":
+            _add_camera(world, "overhead", position=[0.62, -1.45, 1.30], target=[0.58, 0.02, 0.32], fovy=48)
+        else:
+            _add_camera(world, "overhead", position=[0.62, 0.02, 2.05], target=[0.60, 0.02, 0.3], fovy=34)
         _add_camera(world, "video", position=[2.05, -1.15, 1.15], target=[0.45, -0.02, 0.50], fovy=44)
         return spec
 

@@ -156,8 +156,8 @@ def swing(arm: TossArm, cfg: Config, q_release: np.ndarray, rates: np.ndarray, v
     return speed_up, window, brake
 
 
-def plan_toss(arm: TossArm, start: np.ndarray, ball: np.ndarray, target: np.ndarray, cfg: Config = DEFAULT) -> Motion:
-    """``target`` is where the ball should cross the target height."""
+def plan_toss(arm: TossArm, start: np.ndarray, ball: np.ndarray, target: np.ndarray, cfg: Config = DEFAULT, via: np.ndarray | None = None) -> Motion:
+    """``target`` is where the ball should cross the target height. ``via``: a pose to pass through on the way to the ball."""
     p = cfg.toss_plan
     q_release, nominal_rates = np.array(p.q_release), np.array(p.release_rates)
     velocity = release_velocity(arm.pose(q_release)[0], target, p.flight_time)
@@ -169,8 +169,12 @@ def plan_toss(arm: TossArm, start: np.ndarray, ball: np.ndarray, target: np.ndar
         raise RuntimeError(f"The toss arm cannot reach the ball at {np.round(ball, 3)}")
     rest = lambda q: (q, np.zeros(7), np.zeros(7))  # noqa: E731
     q_windup = speed_up(0.0)[0]
+    if via is None:
+        approach = [("approach", Quintic(p.approach, rest(start), rest(q_above)), True)]
+    else:
+        approach = [("leave", Quintic(p.approach / 2, rest(start), rest(via)), True), ("approach", Quintic(p.approach / 2, rest(via), rest(q_above)), True)]
     return Motion([
-        ("approach", Quintic(p.approach, rest(start), rest(q_above)), True),
+        *approach,
         ("lower", Quintic(p.lower, rest(q_above), rest(q_grasp)), True),
         ("close", _still(q_grasp, p.close), False),
         ("lift", Quintic(p.lower, rest(q_grasp), rest(q_above)), False),
