@@ -85,7 +85,7 @@ class RelayEnv(TossEnv):
         d.qpos[i.left_q], d.ctrl[i.left_u] = self.cup_waiting + noise[:7], self.cup_waiting + noise[:7]
         d.qpos[i.right_q], d.ctrl[i.right_u] = self.home + noise[7:], self.home + noise[7:]
         d.qpos[i.finger_q], d.ctrl[i.grip_u] = FINGER_OPEN, FINGER_OPEN
-        d.qpos[i.ball_q : i.ball_q + 7] = [*self.ball_rest(), 1, 0, 0, 0]
+        self._place_balls()
         mujoco.mj_forward(m, d)
         self.opening, self.grip_command = True, FINGER_OPEN
         self.cycles, self.failure, self.log = 0, None, []
@@ -95,6 +95,10 @@ class RelayEnv(TossEnv):
         for frames in self._frames.values():
             frames.clear()
         return self.observe()
+
+    def _place_balls(self) -> None:
+        start = self.ids.ball_q
+        self.data.qpos[start : start + 7] = [*self.ball_rest(), 1, 0, 0, 0]
 
     def _new_cycle(self) -> None:
         self.phase, self.lifted, self.release_time, self.landing, self.landing_time = "box", False, None, None, None
@@ -155,14 +159,14 @@ class RelayEnv(TossEnv):
                 self.landing, self.landing_time = self._previous_ball + f * (ball - self._previous_ball), self.time
         self._previous_ball = ball
 
-    def _push(self, ball: np.ndarray) -> None:
+    def _push(self, ball: np.ndarray, velocity_index: int | None = None) -> None:
         """Change the ball's sideways speed so that it lands ``self.push`` away from where it was heading."""
-        d, i = self.data, self.ids
-        v = d.qvel[i.ball_v : i.ball_v + 3]
+        start = self.ids.ball_v if velocity_index is None else velocity_index
+        v = self.data.qvel[start : start + 3]
         dz = ball[2] - self.target[2]
         remaining = (v[2] + np.sqrt(max(v[2] ** 2 + 2 * G * dz, 0.0))) / G
         if remaining > 0.05 and np.any(self.push):
-            d.qvel[i.ball_v : i.ball_v + 2] += self.push / remaining
+            v[:2] += self.push / remaining
             self._fingers_solid(False)
         self.pushed = True
 

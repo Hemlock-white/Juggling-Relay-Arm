@@ -109,6 +109,11 @@ def build_spec(cfg: Config = DEFAULT, task: str = "catch") -> mujoco.MjSpec:
         body.gravcomp = 1.0
     site = spec.site("right_attachment_site")
     site.quat = [math.cos(math.pi / 8), 0, 0, -math.sin(math.pi / 8)]
+    if task == "v3twoball":
+        # World bit 1, balls 2, gripper 4. The pushed ball can ignore just the opening hand.
+        for geom in hand.geoms:
+            if geom.contype:
+                geom.contype, geom.conaffinity = 4, 1 | 4
     spec.attach(hand, prefix="toss_", site=site)
     _add_cup(spec.body("left_fr3v2_link8"), cfg)
 
@@ -128,14 +133,21 @@ def build_spec(cfg: Config = DEFAULT, task: str = "catch") -> mujoco.MjSpec:
     spec.visual.global_.offwidth, spec.visual.global_.offheight = 1280, 960
 
     b = cfg.ball
-    ball = world.add_body(name="ball", pos=list(cfg.catch.release))
-    ball.add_freejoint(name="ball_joint")
-    ball.add_geom(
-        name="ball", type=mujoco.mjtGeom.mjGEOM_SPHERE, size=[b.radius, 0, 0], mass=b.mass, rgba=BALL_RGBA, priority=1, condim=6,
-        friction=[0.6, 0.005, 0.002], solref=[-b.contact_stiffness, -damping_for_restitution(b.restitution, cfg.sim.timestep, b.contact_stiffness)],
-    )
+    balls = [("ball", BALL_RGBA)]
+    if task == "v3twoball":
+        balls.append(("ball_b", [0.18, 0.94, 0.47, 1.0]))
+    for name, colour in balls:
+        ball = world.add_body(name=name, pos=list(cfg.catch.release))
+        ball.add_freejoint(name=f"{name}_joint")
+        sphere = ball.add_geom(
+            name=name, type=mujoco.mjtGeom.mjGEOM_SPHERE, size=[b.radius, 0, 0], mass=b.mass, rgba=colour, priority=1, condim=6,
+            friction=[0.6, 0.005, 0.002], solref=[-b.contact_stiffness, -damping_for_restitution(b.restitution, cfg.sim.timestep, b.contact_stiffness)],
+        )
 
-    if task in ("toss", "relay"):
+        if task == "v3twoball":
+            sphere.contype, sphere.conaffinity = 2, 1 | 2 | 4
+
+    if task in ("toss", "relay", "v3twoball"):
         _add_box(world, cfg)
         spec.body("toss_hand").add_site(name="toss_tcp", pos=[0, 0, cfg.toss.tcp], size=[0.004] * 3, group=4)
         # Position control in metres of finger travel, strong enough to hold the ball during the swing.
@@ -144,7 +156,7 @@ def build_spec(cfg: Config = DEFAULT, task: str = "catch") -> mujoco.MjSpec:
         grip.gainprm[0], grip.biasprm[1], grip.biasprm[2] = stiffness, -stiffness, -100.0
         grip.ctrlrange, grip.forcerange = [-0.04, 0.04], [-2 * cfg.toss.grip_force, 2 * cfg.toss.grip_force]
         _add_camera(world, "front", position=[2.15, 0.0, 1.25], target=[0.55, 0.0, 0.45], fovy=44)
-        if task == "relay":
+        if task in ("relay", "v3twoball"):
             _add_camera(world, "overhead", position=[0.62, -1.45, 1.30], target=[0.58, 0.02, 0.32], fovy=48)
         else:
             _add_camera(world, "overhead", position=[0.62, 0.02, 2.05], target=[0.60, 0.02, 0.3], fovy=34)
