@@ -568,3 +568,138 @@ them (9 of 9).
 
 The bounce calibration in `throws.py` and the confidence interval in `evaluate.py` are adapted from Mini PAC-MAN, an
 earlier group course project (ICT PAI, November 2026).
+
+## 10. Two balls on the round 3 tray
+
+`v3twoball` is a state-based script. It reuses the v3 release pose, grasp from ready, round 3 box, ball material,
+cup, joint target limiter and delayed catch feedback. There is no policy, dataset or rehearsal. The new task has a
+separate MuJoCo model. Use `relay3_env.classes("v3twoball")`, `twoball_check.py` and `video.py`. The single-ball
+recording and policy tools keep their original list of variants.
+
+### Picking and returning
+
+Amber A starts on the lower-x side of the low wall and green B on the higher-x side. Each seed draws a common
+distance from the middle, uniform from 4.9 to 5.9 cm, and mirrors it. The two centres are thus at least 9.8 cm apart
+while both are in the ±6 cm band. The open gripper approaches from above and closes along x. After the first pick
+the arm has the whole low wall to itself each time it closes. It aims at the measured resting centre and lifts the ball
+before its partner rolls through. The cup tips over the same side each time for each colour, at x = 0.45 or 0.55 m,
+y = −0.005 m, z = 0.37 m. There is no divider, ball reset between cycles, or change to the slope.
+
+Round 3's sequential untip and trip home would leave the next release too late. The tip probes
+(`twoball_tip.log`, `twoball_pour.log`) showed that a shallower pour leaves the ball more time to roll. The new
+script tips through 1.45 rad, holds for 0.42 s, then turns upright **during** the trip home. That last segment uses
+a trapezoidal joint velocity profile with 0.14 s ramps. The outward trip gives the other arm time to pick and lift.
+The script computes the cup's due time from the planned segments, subtracts 0.08 s and the toss motion's time to
+opening, and starts the toss then. A small extension of the move to ready (1.22 s) gives the toss arm speed margin.
+The measured release follows the opening command. The cup can use the remainder of the flight to follow a push.
+As in round 3, gust 0.08 means independent uniform shifts of up to 8 cm **per axis**. During the 0.3 s pass-through,
+only the released ball can pass through the gripper. The other ball and arm contacts stay enabled.
+
+### Timing
+
+Example from `twoball_0.json`, seed 20000. Times are simulation seconds from reset. The first column after the time
+follows A, the second B. The cup reaches the waiting point when its rim first comes within 5 mm of the target.
+
+```text
+ time     A (amber)                           B (green)
+ 0.000    start pickup                        resting against low wall
+ 5.238    release
+ 5.600    inside cup
+ 5.640    start travelling to tip
+ 6.080    catch confirmed
+ 6.140                                        start pickup
+ 9.060    start tipping
+10.880    cup starts home while untipping
+10.940    clear of cup
+11.378    rolling downhill                    release
+11.396                                        cup within 5 mm of waiting point
+11.516    first contact with low wall
+11.738                                        crosses catch height
+11.880    rest confirmed                      in cup
+17.518    next release                        rolling downhill
+```
+
+### What counts
+
+Each ball gets a cycle only after the catch hold, exit, low-wall contact and 0.2 s below 0.02 m/s in the box and
+inside the pick band. `env.cycles` is the smaller count for stopping the film. Throughput sums both counts per
+scheduled minute, including failed runs. The check continues past the goal to the first failure or the minute limit.
+A pass requires both balls to complete at least three cycles, no failure, overlap on every release after the first,
+and measured joint speed shares at most 100% for the cup and 95% for the toss. Accelerations remain unconstrained.
+
+`other_in_play_s` measures time since the other ball first entered the cup. `overlap_s` measures the time **left**
+from this release until the other ball first hits the low wall. A ball already at the wall cannot earn overlap during
+settling. For a rolling return the check requires downhill speed over 0.02 m/s, height below 0.06 m and no prior
+wall hit. Each throw also logs the other ball's position, phase and speed, the release position, rise, distance to
+the descending catch-plane crossing and flight time. Speeds and contacts are sampled at every physics step.
+Unexpected ball-arm and ball-ball contacts are treated conservatively as failures even for glancing touches.
+The check also counts arm-arm and arm-box contacts. It tracks failed picks, missed catches, leaving the tray,
+leaving the table, a late return, leaving the band and timeouts by ball.
+
+### Script results
+
+WSL, seeds 20000–20029, 60 s budget per run. Each column below comes from the JSON named at its head.
+The single-ball comparison uses the same seeds, pushes and time budget with the unmodified round 3 expert
+(`twoball_reference_0.json` and `twoball_reference_0.08.json`). Its mean was 5.00 cycles per minute in both.
+
+| Measurement | Calm, `twoball_0.json` | Pushed, `twoball_0.08.json` |
+|---|---:|---:|
+| Runs passing the full check | **29/30** | **29/30** |
+| Completed cycles per passing run, A + B | 4 + 4 | 4 + 4 |
+| Combined cycles per minute, all seeds | 7.73 | 7.73 |
+| Throws, including the first of each run | 262 | 262 |
+| Overlaps after the first throw | 232/232 | 232/232 |
+| Other ball already in play at release | 5.778 s | 5.778 s |
+| Time still rolling before first low-wall contact | 0.138 s | 0.136–0.152 s |
+| Speed of returning ball at release | 0.446–0.450 m/s | 0.439–0.450 m/s |
+| Arrival after cup reached waiting point | 0.342–0.344 s | 0.342–0.344 s |
+| Rise above release, flight | 9.89 cm, 0.36 s | 9.89 cm, 0.36 s |
+| Sideways distance, median (range) | 29.20 cm (29.20–29.20) | 30.01 cm (21.29–38.57) |
+| Peak share of joint limits, cup / toss | 71.61% / 92.89% | 82.97% / 92.89% |
+| Control steps limited, cup / toss | 464 / 0 of 87,468 | 901 / 0 of 87,468 |
+| Unplanned contacts | 0 | 0 |
+| Resting x in metres, A | 0.4498–0.4504 | 0.4492–0.4545 |
+| Resting x in metres, B | 0.5503–0.5505 | 0.5497–0.5550 |
+
+**Camera visibility** from the same JSON files. Segmentation at policy resolution on seeds 20000–20004, sampled
+every tenth control step. A ball counts as seen with at least five pixels. The denominator excludes frames where its
+centre is inside the cup, independently for each colour. These counts use software EGL (llvmpipe) and may differ
+on a GPU.
+
+| Run and ball | Front | Side (`overhead`) | Either |
+|---|---:|---:|---:|
+| Calm A | 705/845 | 805/845 | 845/845 |
+| Calm B | 865/980 | 930/980 | 980/980 |
+| Pushed A | 705/846 | 805/846 | 846/846 |
+| Pushed B | 860/979 | 932/979 | 979/979 |
+
+**What failed.** Both checks stopped seed 20008 at 9.36 s before the first return. The replay
+(`twoball_20008.log`, including the configuration) shows B at x = 0.55824 m before pickup and 0.56019 m during
+the lift, with eight finger contacts and upward velocity 0.274 m/s. The band guard still applies below 0.06 m
+while the ball is classified as in the box. It stopped the run 0.19 mm outside the band while B was gripped.
+A was still in the cup. Both failures are included above. The check does not establish whether those lifts would
+have succeeded if allowed to continue.
+
+### Reproducing the runs
+
+Run from the repo in WSL. The commands write to `$JUGGLING_HOME/results` by default. For the reported run this
+directory was read-only, so absolute output names under `../juggling_results/` were used instead, outside Git.
+For software EGL set `GALLIUM_DRIVER=llvmpipe` and `LP_NUM_THREADS=1` after sourcing the environment.
+
+```bash
+. juggling/env.sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+for gust in 0 0.08; do
+    python -m juggling.relay_evaluate --controller expert --variant v3r3 --seeds selection30 \
+        --workers 2 --gust "$gust" --name "twoball_reference_$gust"
+    python -m juggling.twoball_check --seeds 20000-20029 --workers 3 --gust "$gust" --out "twoball_$gust.json"
+done
+python -m juggling.video --task relay --variant v3twoball --seeds 20000 --gust 0 --cycles 3 \
+    --slow 1 --stride 2 --views video front --panel 'Calm   /   20000' expert --out juggling_twoball_calm.mp4
+python -m juggling.video --task relay --variant v3twoball --seeds 20001 --gust .08 --cycles 3 \
+    --slow 1 --stride 2 --views video front --panel 'Pushed   /   20001' expert --out juggling_twoball_pushed.mp4
+```
+
+The `_front.mp4` views show the release more clearly. The three-quarter views show the tray and both arms.
+The films stop when both balls complete the requested cycles. The bottom line shows each ball's count and phase.
+“Overlap” marks a release made during the previous return. Use the JSON for the exact duration of the overlap.

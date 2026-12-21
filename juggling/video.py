@@ -66,8 +66,23 @@ def unpack(shot: bytes) -> np.ndarray:
     return np.frombuffer(zlib.decompress(shot), np.uint8).reshape(SIZE[1], SIZE[0], 3)
 
 
-def film(env: CatchEnv, expert, controller, seed: int, cycles: int = 3, views: dict | None = None) -> tuple[dict[str, list[bytes]], bool]:
-    """Run one controller on one seed and keep a frame per control step from each camera in ``views``, compressed
+def _two_ball_frame(frame, env):
+    """Show the two independent cycle counts and flag a simultaneous release and return."""
+    image = Image.fromarray(frame)
+    draw = ImageDraw.Draw(image)
+    draw.rectangle((0, SIZE[1] - 34, SIZE[0], SIZE[1]), fill=(22, 29, 38))
+    for x, b, colour in zip((12, 175), env.balls, ("#ffbf59", "#45ef85")):
+        phase = {"box": "tray", "held": "grip", "flying": "flight", "caught": "cup", "returning": "return"}[b.phase]
+        if b.in_cup:
+            phase = "cup"
+        draw.text((x, SIZE[1] - 28), f"{b.name}   {b.cycles}   {phase}", font=_font(16), fill=colour)
+    if env.log and env.log[-1]["overlap"] and env.time - env.log[-1]["release"] < .6:
+        draw.text((345, SIZE[1] - 28), "Overlap", font=_font(16), fill="white")
+    return np.asarray(image)
+
+
+def film(env: CatchEnv, expert, controller, seed: int, cycles: int = 3, views: dict | None = None, stride: int = 1) -> tuple[dict[str, list[bytes]], bool]:
+    """Run one controller on one seed and keep a frame every ``stride`` control steps from each camera in ``views``, compressed
     (``unpack`` gives the image back): raw frames of three panels and three views took about 6 GB per seed."""
     views = views or {"video": "video"}
     renderer = mujoco.Renderer(env.model, SIZE[1], SIZE[0])
@@ -76,7 +91,10 @@ def film(env: CatchEnv, expert, controller, seed: int, cycles: int = 3, views: d
     def shoot() -> None:
         for view, camera in views.items():
             renderer.update_scene(env.data, camera)
-            frames[view].append(zlib.compress(renderer.render().tobytes(), 1))
+            frame = renderer.render()
+            if getattr(env, "TASK", None) == "v3twoball":
+                frame = _two_ball_frame(frame, env)
+            frames[view].append(zlib.compress(frame.tobytes(), 1))
 
     obs, done, info = env.reset(seed), False, {"success": False}
     relay = hasattr(env, "cycles")
@@ -94,7 +112,8 @@ def film(env: CatchEnv, expert, controller, seed: int, cycles: int = 3, views: d
         else:
             actions = controller.plan([obs])[0]
         for action in actions:
-            shoot()
+            if stride == 1 or env.steps % stride == 0:
+                shoot()
             obs, done, info = env.step(action)
             if done or (relay and env.cycles >= cycles):
                 break
@@ -123,11 +142,16 @@ def main() -> None:
     parser.add_argument("--cycles", type=int, default=3)
     parser.add_argument("--gust", type=float, help="Relay only: largest push (default from the config, 0 = calm).")
     parser.add_argument("--slow", type=int, default=SLOW, help="1 = real time, 2 = half speed")
+    parser.add_argument("--stride", type=int, choices=(1, 2), default=1, help="Render every Nth control step at the corresponding frame rate")
     parser.add_argument("--replan", type=int, default=5)
     parser.add_argument("--views", nargs="+", choices=("video", "front", "top"), default=["video"], help="Camera angles, one file each")
-    parser.add_argument("--variant", choices=VARIANTS, default="relay", help="Relay only: see relay3_env.CONFIGS.")
+    parser.add_argument("--variant", choices=(*VARIANTS, "v3twoball"), default="relay", help="Relay only: see relay3_env.CONFIGS.")
     args = parser.parse_args()
 
+    if args.stride == 2 and args.slow != 1:
+        parser.error("--stride 2 requires --slow 1 for 25 fps")
+    if args.variant == "v3twoball" and (args.task != "relay" or any(c != "expert" for _, c in args.panel)):
+        parser.error("v3twoball requires --task relay and expert panels")
     controllers = [(t, c if c in ("expert", "still", "blind") else ActController(Path(c), args.replan, False)) for t, c in args.panel]
     if args.task == "relay":
         from .relay3_env import classes
@@ -139,7 +163,8 @@ def main() -> None:
     else:
         from .env import CatchEnv as Env
         from .expert import CatchExpert as Expert
-    env = Env(render=True)
+    # A state-based expert needs only the film renderer. Skip the two policy cameras.
+    env = Env(render=args.variant != "v3twoball")
     expert = Expert(env)
     experts = {"still": Expert(env, catch=False)} if args.task == "relay" else {}
     if args.task == "relay" and args.gust is not None:
@@ -148,10 +173,10 @@ def main() -> None:
     out = Path(args.out) if Path(args.out).is_absolute() else WORK_DIR / "results" / args.out
     views = cameras(args.task, args.views)
     paths = {view: out if view == "video" else out.with_name(f"{out.stem}_{view}{out.suffix}") for view in views}
-    writers = {view: imageio.get_writer(path, fps=50 // args.slow, quality=8, macro_block_size=None) for view, path in paths.items()}
+    writers = {view: imageio.get_writer(path, fps=50 // (args.slow * args.stride), quality=8, macro_block_size=None) for view, path in paths.items()}
     try:
         for seed in args.seeds:
-            clips = [(title, *film(env, experts.get(controller, expert), controller, seed, args.cycles, views)) for title, controller in controllers]
+            clips = [(title, *film(env, experts.get(controller, expert), controller, seed, args.cycles, views, args.stride)) for title, controller in controllers]
             length = max(len(next(iter(frames.values()))) for _, frames, _ in clips) + 15  # every view has the same frame count
             for view, writer in writers.items():
                 for i in range(length):

@@ -93,6 +93,11 @@ ROUND3 = replace(ROUND2, toss=RELAY3.toss, relay=replace(ROUND2.relay, tip_point
 ROUND3B = replace(ROUND1, toss=RELAY3.toss, relay=replace(ROUND1.relay, tip_point=RELAY3.relay.tip_point))
 """Round 3 if round 2 fails: round 1 with the longer box, Stage 3's throw."""
 
+TWO_BALL = replace(
+    ROUND3, toss_plan=replace(ROUND3.toss_plan, leave=1.22),
+    relay=replace(ROUND3.relay, approach=2.02, tip_point=(0.50, -0.005, 0.37), move=3.42, tip=1.4, tip_angle=1.45, pour=0.42),
+)
+
 CONFIGS = {"relay": DEFAULT, "relay3": RELAY3, "v3r1": ROUND1, "v3r2": ROUND2, "v3r3": ROUND3, "v3r3b": ROUND3B}
 VARIANTS = tuple(CONFIGS)
 _V3_THROW = ("relay3", "v3r2", "v3r3")
@@ -100,5 +105,9 @@ _V3_THROW = ("relay3", "v3r2", "v3r3")
 
 def classes(variant: str):
     """The environment (called as ``Env(render=...)``) and the script class of a variant."""
+    if variant == "v3twoball":
+        from .twoball import TwoBallEnv, TwoBallExpert
+
+        return TwoBallEnv, TwoBallExpert
     cfg = CONFIGS[variant]
     return partial(RelayEnv, cfg), (RelayExpert3 if variant in _V3_THROW else RelayExpert)
