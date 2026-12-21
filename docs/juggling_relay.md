@@ -695,10 +695,11 @@ for gust in 0 0.08; do
     python -m juggling.twoball_check --seeds 20000-20029 --workers 3 --gust "$gust" --out "twoball_$gust.json"
 done
 python -m juggling.video --task relay --variant v3twoball --seeds 20000 --gust 0 --cycles 3 \
-    --slow 1 --stride 2 --panel 'Calm   /   20000' expert --out juggling_twoball_calm.mp4
+    --slow 1 --stride 2 --views video front --panel 'Calm   /   20000' expert --out juggling_twoball_calm.mp4
 python -m juggling.video --task relay --variant v3twoball --seeds 20001 --gust .08 --cycles 3 \
-    --slow 1 --stride 2 --panel 'Pushed   /   20001' expert --out juggling_twoball_pushed.mp4
+    --slow 1 --stride 2 --views video front --panel 'Pushed   /   20001' expert --out juggling_twoball_pushed.mp4
 ```
 
+The `_front.mp4` views show the release more clearly. The three-quarter views show the tray and both arms.
 The films stop when both balls complete the requested cycles. The bottom line shows each ball's count and phase.
 “Overlap” marks a release made during the previous return. Use the JSON for the exact duration of the overlap.
