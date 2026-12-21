@@ -115,6 +115,15 @@ class TossConfig:
     grip_force: float = 30.0
     """N. The Franka Hand holds up to 70 N continuously."""
     time_limit: float = 5.0
+    box_offset: tuple[float, float, float] | None = None
+    """Optional offset of the extension in x. Start y, end y of the transition, then total x shift."""
+
+    def box_x(self, y: float) -> float:
+        """Centre of a constant-width cross-section, in world coordinates."""
+        if self.box_offset is None:
+            return self.box_centre[0]
+        start, end, shift = self.box_offset
+        return self.box_centre[0] + shift * min(1.0, max(0.0, (y - start) / (end - start)))
 
 
 @dataclass(frozen=True)

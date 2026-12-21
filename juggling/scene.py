@@ -7,6 +7,7 @@ basic shapes; no Entry Level asset is used.
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 
 import mujoco
 import numpy as np
@@ -88,6 +89,53 @@ def _add_box(world: mujoco.MjsBody, cfg: Config) -> None:
         body.add_geom(name=f"box_{name}", size=[*size, top / 2], pos=[*pos, top / 2], **common)
 
 
+def _extended_box(spec: mujoco.MjSpec, cfg: Config) -> None:
+    """Keep the entire original low end. Extend its inclined plane under the offset catch region."""
+    t = cfg.toss
+    start, bend, shift = t.box_offset
+    (cx, cy), (width, length) = t.box_centre, t.box_inner
+    low, high = cy - length / 2, cy + length / 2
+    mid = (low + start) / 2
+    original = replace(t, box_centre=(cx, mid), box_inner=(width, start - low), box_offset=None)
+    _add_box(spec.worldbody, replace(cfg, toss=original))
+    body = spec.body("box")
+    w, s, h = t.box_wall, t.box_slope, t.box_wall_above_floor
+    # Continue the exact top plane of the original rotated slab, including its thickness.
+    slab = spec.geom("box_floor")
+    z_mid = slab.pos[2] + slab.size[2] / math.cos(s)
+    edge = mid + slab.size[1] * math.cos(s) - slab.size[2] * math.sin(s)
+
+    def floor(y):
+        return z_mid + (y - mid) * math.tan(s)
+
+    wall = spec.geom("box_high")
+    half = (floor(high) + h) / 2
+    wall.pos = [shift, high - mid + w / 2, half]
+    wall.size[2] = half
+
+    # The two long walls and floor each continue through two convex sections.
+    # Only the floor starts at the slab edge, which extends a little past the old high wall.
+    for label, x0, x1, top in (
+        ("floor", -width / 2, width / 2, 0.0),
+        ("left", -width / 2 - w, -width / 2, h),
+        ("right", width / 2, width / 2 + w, h),
+    ):
+        for k, (a, b) in enumerate(((edge if label == "floor" else start, bend), (bend, high))):
+            name = f"box_{label}_extension_{k}"
+            vertices = [
+                [t.box_x(y) - cx + x, y - mid, floor(y) + z] for y in (a, b) for x in (x0, x1) for z in (-0.008, top)
+            ]
+            spec.add_mesh(name=name, uservert=np.ravel(vertices).tolist())
+            body.add_geom(
+                name=name,
+                type=mujoco.mjtGeom.mjGEOM_MESH,
+                meshname=name,
+                rgba=BOX_RGBA,
+                friction=[0.8, 0.01, 0.001],
+                group=2,
+            )
+
+
 def build_spec(cfg: Config = DEFAULT, task: str = "catch") -> mujoco.MjSpec:
     """``task`` is "catch" (Stage 1), "toss" (Stage 2: adds the box, a stronger grip and wider cameras) or "relay"
     (Stage 3: as "toss", but the second camera looks from the side, where the ball's place in the box is easy to see; it
@@ -148,7 +196,10 @@ def build_spec(cfg: Config = DEFAULT, task: str = "catch") -> mujoco.MjSpec:
             sphere.contype, sphere.conaffinity = 2, 1 | 2 | 4
 
     if task in ("toss", "relay", "v3twoball"):
-        _add_box(world, cfg)
+        if cfg.toss.box_offset is None:
+            _add_box(world, cfg)
+        else:
+            _extended_box(spec, cfg)
         spec.body("toss_hand").add_site(name="toss_tcp", pos=[0, 0, cfg.toss.tcp], size=[0.004] * 3, group=4)
         # Position control in metres of finger travel, strong enough to hold the ball during the swing.
         grip = spec.actuator("toss_actuator8")

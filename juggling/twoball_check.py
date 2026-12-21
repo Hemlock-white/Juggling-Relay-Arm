@@ -18,7 +18,7 @@ import numpy as np
 from .config import WORK_DIR
 from .env import CAMERAS
 from .relay3_check import seeds
-from .twoball import TwoBallEnv, TwoBallExpert
+from .relay3_env import TWO_BALL_VARIANTS, classes
 
 
 def visibility(env, renderer, counts, pixels):
@@ -38,8 +38,9 @@ def visibility(env, renderer, counts, pixels):
 
 
 def run_seed(seed, args):
-    env = TwoBallEnv(render=False)
-    expert = TwoBallExpert(env)
+    Env, Expert = classes(args.variant)
+    env = Env(render=False)
+    expert = Expert(env)
     env.reset(seed, gust=args.gust)
     expert.reset()
     seen = {b.name: Counter() for b in env.balls}
@@ -96,6 +97,9 @@ def stats(values):
 def summary(runs):
     throws = [t for r in runs for t in r["throws"]]
     later = [t for r in runs for t in r["throws"][1:]]
+    travel = [t["travel"] for t in throws if t.get("travel") is not None]
+    impacts = [t for t in throws if "impact" in t]
+    stops = [t["stop"] for t in throws if "stop" in t]
     seen = {}
     for name in ("A", "B"):
         counts = sum((r["seen"][name] for r in runs), Counter())
@@ -110,6 +114,20 @@ def summary(runs):
         cycles_per_minute=sum(sum(r["cycles"].values()) for r in runs) / len(runs),
         cycles={b: stats(r["cycles"][b] for r in runs) for b in ("A", "B")},
         throws=len(throws),
+        cup_travel_m=dict(count=len(travel), mean=float(np.mean(travel)) if travel else None),
+        returns=dict(
+            impacts=len(impacts),
+            stops=len(stops),
+            drop=stats(t["exit"][2] - t["impact"][2] for t in impacts),
+            rebound=stats(t["rebound"] for t in impacts),
+            roll=stats(t["wall"] - t["impact_time"] for t in impacts if "wall" in t),
+            x=stats(p[0] for p in stops),
+            y=stats(p[1] for p in stops),
+            outside_band=sum(abs(p[0] - 0.5) > 0.06 for p in stops),
+        ),
+        catch_region={
+            axis: stats(t["catch_rim"][j] for t in throws if "catch_rim" in t) for j, axis in enumerate("xy")
+        },
         after_first=len(later),
         overlaps=sum(t["overlap"] for t in later),
         arcs={k: stats(t[k] for t in throws if k in t) for k in ("rise", "sideways", "flight")},
@@ -130,6 +148,7 @@ def summary(runs):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--variant", choices=TWO_BALL_VARIANTS, default="v3twoball")
     parser.add_argument("--seeds", default="20000-20029")
     parser.add_argument("--workers", type=int, choices=range(1, 5), default=3)
     parser.add_argument("--gust", type=float, required=True)
@@ -144,7 +163,7 @@ def main():
     out.parent.mkdir(exist_ok=True, parents=True)
     with mp.get_context("spawn").Pool(args.workers) as pool:
         runs = pool.map(partial(run_seed, args=args), seeds(args.seeds), chunksize=1)
-    report = dict(variant="v3twoball", settings=vars(args), summary=summary(runs), runs=runs)
+    report = dict(variant=args.variant, settings=vars(args), summary=summary(runs), runs=runs)
     with out.open("x") as f:
         json.dump(report, f, indent=1, allow_nan=False)
     print(json.dumps(report["summary"], indent=2))

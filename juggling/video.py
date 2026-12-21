@@ -22,7 +22,7 @@ import mujoco
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
-from .relay3_env import VARIANTS
+from .relay3_env import TWO_BALL_VARIANTS, VARIANTS
 from .config import WORK_DIR
 from .env import CatchEnv
 from .evaluate import ActController
@@ -145,13 +145,13 @@ def main() -> None:
     parser.add_argument("--stride", type=int, choices=(1, 2), default=1, help="Render every Nth control step at the corresponding frame rate")
     parser.add_argument("--replan", type=int, default=5)
     parser.add_argument("--views", nargs="+", choices=("video", "front", "top"), default=["video"], help="Camera angles, one file each")
-    parser.add_argument("--variant", choices=(*VARIANTS, "v3twoball"), default="relay", help="Relay only: see relay3_env.CONFIGS.")
+    parser.add_argument("--variant", choices=(*VARIANTS, *TWO_BALL_VARIANTS), default="relay", help="Relay only: see relay3_env.CONFIGS.")
     args = parser.parse_args()
 
     if args.stride == 2 and args.slow != 1:
         parser.error("--stride 2 requires --slow 1 for 25 fps")
-    if args.variant == "v3twoball" and (args.task != "relay" or any(c != "expert" for _, c in args.panel)):
-        parser.error("v3twoball requires --task relay and expert panels")
+    if args.variant in TWO_BALL_VARIANTS and (args.task != "relay" or any(c != "expert" for _, c in args.panel)):
+        parser.error("Two-ball relay requires --task relay and expert panels")
     controllers = [(t, c if c in ("expert", "still", "blind") else ActController(Path(c), args.replan, False)) for t, c in args.panel]
     if args.task == "relay":
         from .relay3_env import classes
@@ -164,7 +164,7 @@ def main() -> None:
         from .env import CatchEnv as Env
         from .expert import CatchExpert as Expert
     # A state-based expert needs only the film renderer. Skip the two policy cameras.
-    env = Env(render=args.variant != "v3twoball")
+    env = Env(render=args.variant not in TWO_BALL_VARIANTS)
     expert = Expert(env)
     experts = {"still": Expert(env, catch=False)} if args.task == "relay" else {}
     if args.task == "relay" and args.gust is not None:

@@ -4,7 +4,8 @@ stop, unwanted contacts, and (on a few runs) whether the cameras see the ball.
     python -m juggling.relay3_check --seeds 20000-20029 --gust 0.08 --workers 2 --out relay3_check_30.json
     python -m juggling.relay3_check --pose toss_search_relay3.json:0 ...   (try a pose from the search before storing it)
 
-Each run goes on until 3 cycles are done, a failure, or 60 s. The script steers from the simulator's state, not from the
+By default a run ends at 3 cycles, a failure, or 60 s. With --full-minute it continues past the cycle goal and
+measures rim travel between consecutive catches. The script steers from the simulator's state, not from the
 images, so everything but the camera counts is the same on every machine (docs/juggling_relay.md, section 9: the laptop
 re-run of relay v2's gate came out exactly as on the cloud, camera counts included). Every run depends only on its seed,
 so files made with different numbers of workers can be compared run by run.
@@ -85,8 +86,9 @@ def run_seed(seed: int) -> dict:
     expert.reset()
     done, peak, share, cycle, where = False, 0.0, np.zeros(2), None, {}
     apex = release = returning_since = None
-    while not done and env.cycles < args.cycles:
-        if cameras:
+    previous_rim, travel, catches = env.cup_position, 0.0, []
+    while not done and (args.full_minute or env.cycles < args.cycles):
+        if cameras and env.steps % args.camera_stride == 0:
             visible = {}
             for name in CAMERAS:
                 renderer.update_scene(d, name)
@@ -94,6 +96,8 @@ def run_seed(seed: int) -> dict:
                 visible[name] = int(((ids[..., 0] == i.ball_geom) & (ids[..., 1] == geom_type)).sum()) >= args.pixels
             flying = env.phase == "flying" and env.in_cup_steps == 0 and (env.landing is None or d.xpos[i.ball_body][2] > env.target[2] - 0.15)
             in_cup = env.phase == "caught" or (env.phase in ("flying", "returning") and env._near_cup())
+            if args.full_minute:  # Match the two-ball check's geometric camera mask.
+                in_cup = env.ball_in_cup()
             if not in_cup:
                 seen["out"] += 1
                 seen["out_any"] += any(visible.values())
@@ -135,6 +139,13 @@ def run_seed(seed: int) -> dict:
             returning_since = env.time
         before = env.cycles
         _, done, _ = env.step(expert.action())
+        if args.full_minute:
+            rim = env.cup_position
+            travel += float(np.linalg.norm(rim - previous_rim))
+            previous_rim = rim
+            if env.phase == "flying" and env.in_cup_steps == 1:
+                catches.append(dict(time=env.time, cup=rim.tolist(), travel=travel if catches else None))
+                travel = 0.0
         if env.cycles > before:  # the tipped ball came to rest in the box
             ball = d.xpos[i.ball_body]
             stops.append({"seed": seed, "cycle": before, "x": float(ball[0] - t.box_centre[0]),
@@ -146,7 +157,9 @@ def run_seed(seed: int) -> dict:
     run = {"seed": seed, "cycles": env.cycles, "failure": env.failure, "time": round(env.time, 2), "peak_hand_speed": round(peak, 3),
            "joint_speed_share": {"cup arm": round(float(share[0]), 3), "toss arm": round(float(share[1]), 3)}, "fastest": where, "cameras": cameras,
            "speed_limit_held_back_steps": {"cup arm": env.limited[0], "toss arm": env.limited[1]}}
-    print(run, flush=True)
+    if args.full_minute:
+        run.update(catches=catches, steps=env.steps)
+    print((seed, run["cycles"], run["failure"]) if args.full_minute else run, flush=True)
     return {"run": run, "arcs": arcs, "stops": stops, "seen": seen, "contacts": contacts}
 
 
@@ -155,6 +168,11 @@ def main() -> None:
     parser.add_argument("--seeds", default="20000-20029")
     parser.add_argument("--gust", type=float, default=0.08)
     parser.add_argument("--cycles", type=int, default=3)
+    parser.add_argument(
+        "--full-minute", action="store_true",
+        help="Continue past the cycle goal, measure rim travel and use the two-ball check's geometric cup mask.",
+    )
+    parser.add_argument("--camera-stride", type=int, default=1, help="Sample every Nth control step.")
     parser.add_argument("--pixels", type=int, default=5)
     parser.add_argument("--camera-seeds", default="20000-20004", help="Check the cameras on these runs (the slow part).")
     parser.add_argument("--pose", help="file.json:k from the release search, instead of the pose in the variant's config.")
@@ -163,6 +181,8 @@ def main() -> None:
     parser.add_argument("--stage3", action="store_true", help="Same as --variant relay.")
     parser.add_argument("--out", required=True)
     args = parser.parse_args()
+    if args.camera_stride < 1:
+        parser.error("Camera stride must be positive")
     out = WORK_DIR / "results" / args.out
     if out.exists():
         raise SystemExit(f"{out} exists; choose another --out")
@@ -209,6 +229,15 @@ def main() -> None:
             "any_camera_out_of_cup": seen["out_any"] / max(seen["out"], 1),
         },
     }
+    if args.full_minute:
+        travel = [c["travel"] for r in runs for c in r["catches"] if c["travel"] is not None]
+        summary.update(
+            cycles_per_minute=sum(r["cycles"] for r in runs) / len(runs),
+            steps=sum(r["steps"] for r in runs),
+            cup_travel_m=dict(count=len(travel), mean=float(np.mean(travel)) if travel else None),
+        )
+    if args.camera_stride != 1:
+        summary["visibility"]["stride"] = args.camera_stride
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps({"summary": summary, "runs": runs, "arcs": arcs, "stops": stops}, indent=1))
     print(json.dumps(summary, indent=1))

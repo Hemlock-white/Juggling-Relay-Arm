@@ -34,8 +34,8 @@ class Ball:
 class TwoBallEnv(RelayEnv):
     """Track both bodies even while the script targets just one of them.
 
-    active selects the toss and catch feedback source. It changes only once the last
-    catch is confirmed. The previous ball keeps its own cup and return counters.
+    active selects the toss and catch feedback source. It can change during
+    catch verification. The previous ball keeps its own cup and return counters.
     """
 
     TASK = "v3twoball"
@@ -44,6 +44,7 @@ class TwoBallEnv(RelayEnv):
         super().__init__(cfg, render)
         m = self.model
         self.ball_geoms = [m.geom(name).id for name in ("ball", "ball_b")]
+        self.floor_geoms = {g for g in range(m.ngeom) if m.geom(g).name.startswith("box_floor")}
         self.low_wall = m.geom("box_low").id
         self.parts = []
         for g in range(m.ngeom):
@@ -86,6 +87,9 @@ class TwoBallEnv(RelayEnv):
         self.cup_due = None
         self.pick_pos = self.balls[0].pos.tolist()
         self.starts = {b.name: b.pos.tolist() for b in self.balls}
+        self.cup_travel = 0.0
+        self.previous_rim = self.cup_position
+        self.entries = 0
 
     def step(self, action):
         obs, done, info = super().step(action)
@@ -145,6 +149,12 @@ class TwoBallEnv(RelayEnv):
                 if part == "hand" and b is self.balls[self.active] and b.phase in ("box", "held"):
                     held = True
                     continue
+                if part == "box" and b.phase == "flying":
+                    # A missed throw can now land in the tray. Only a confirmed catch
+                    # can transition to returning, even when the ball rolls to the wall.
+                    self.fail(b, "missed catch")
+                if b.phase == "returning" and h in self.floor_geoms and "impact" not in b.throw:
+                    b.throw.update(impact=b.pos.tolist(), impact_time=self.time, rebound=0.0)
                 if h == self.low_wall and b.phase == "returning" and "wall" not in b.throw:
                     b.throw["wall"] = self.time
                     if self.log[-1] is not b.throw and self.log[-1]["overlap"]:
@@ -169,6 +179,12 @@ class TwoBallEnv(RelayEnv):
     def _track_ball(self):
         self.peaks = np.maximum(self.peaks, np.abs(self.data.qvel[self.speed_indices]) / SPEED)
         held = self._contacts()
+        for returning in self.balls:
+            if returning.phase == "returning" and "impact" in returning.throw:
+                # Height relative to the inclined plane at first contact, not world z.
+                hit = returning.throw["impact"]
+                gap = returning.pos[2] - hit[2] - (returning.pos[1] - hit[1]) * np.tan(self.cfg.toss.box_slope)
+                returning.throw["rebound"] = max(returning.throw["rebound"], float(gap))
         b = self.balls[self.active]
         if b.phase == "box" and held and b.pos[2] > self.lifted_above:
             b.phase = "held"
@@ -193,24 +209,40 @@ class TwoBallEnv(RelayEnv):
 
     def _track_cycle(self):
         dt = self.cfg.sim.control_dt
+        rim = self.cup_position
+        self.cup_travel += float(np.linalg.norm(rim - self.previous_rim))
+        self.previous_rim = rim
         for b in self.balls:
             b.in_cup = b.in_cup + 1 if self.inside(b) else 0
             x, y, z = b.pos
-            in_box = self.box_low[0] < x < self.box_high[0] and self.box_low[1] < y < self.box_high[1]
+            centre = self.cfg.toss.box_x(y)
+            in_box = abs(x - centre) < self.cfg.toss.box_inner[0] / 2 and self.box_low[1] < y < self.box_high[1]
             if z < 0 or not (-0.3 < x < 1.3 and -0.9 < y < 0.9):
                 self.fail(b, "ball off the table")
             elif b.phase == "flying":
                 if b.in_cup == 1:
-                    b.throw["entered"] = self.time
+                    b.throw.update(
+                        entered=self.time,
+                        catch_rim=rim.tolist(),
+                        catch_ball=b.pos.tolist(),
+                        travel=self.cup_travel if self.entries else None,
+                    )
+                    self.entries += 1
+                    self.cup_travel = 0.0
                 if b.in_cup * dt >= self.cfg.catch.hold_time:
                     b.phase = "caught"
                     b.throw["caught"] = self.time
                 elif (not b.in_cup and z < self.target[2] - 0.15) or self.time - b.throw["release"] > 1.5:
                     self.fail(b, "missed catch")
-            elif b.phase == "caught" and not b.in_cup and np.linalg.norm(b.pos - self.cup_position) > 0.09:
-                b.phase = "returning"
-                b.throw["out"] = self.time
+            elif b.phase == "caught" and not b.in_cup:
+                if "exit" not in b.throw:
+                    b.throw.update(exit=b.pos.tolist(), exit_rim=rim.tolist(), exit_time=self.time)
+                if np.linalg.norm(b.pos - rim) > 0.09:
+                    b.phase = "returning"
+                    b.throw["out"] = self.time
             elif b.phase == "returning":
+                if "impact" in b.throw and not in_box:
+                    self.fail(b, "ball left the box")
                 b.still = b.still + 1 if in_box and z < 0.06 and np.linalg.norm(b.vel) < 0.02 else 0
                 if b.still * dt >= 0.2:
                     if abs(x - self.cfg.toss.box_centre[0]) > 0.06 or "wall" not in b.throw:
@@ -296,6 +328,14 @@ class TwoBallExpert(RelayExpert3):
             due=env.cup_due,
         )
 
+    opening_lead = 0.08
+
+    def _pick_time(self):
+        return self.env.cup_due - self.opening_lead - self.release_at
+
+    def _can_start_pick(self, b):
+        return b.phase == "caught"
+
     def action(self):
         env = self.env
         b = env.balls[env.active]
@@ -304,16 +344,64 @@ class TwoBallExpert(RelayExpert3):
             self.left_q = self.waiting.copy()
         if self.return_motion is None and b.phase == "flying" and b.in_cup >= 3:
             self._plan_return()
-        if self.return_motion and env.time - self.t0 >= self.motion.duration - 1e-9 and b.phase == "caught":
+        if self.return_motion and env.time - self.t0 >= self.motion.duration - 1e-9 and self._can_start_pick(b):
             other = env.balls[1 - env.active]
             if other.phase != "box":
                 env.fail(other, "return not ready for pickup")
             else:
                 # Open before the cup gets home, leaving the rest of the flight for push feedback.
                 # Both pickups use the same segment durations. Never skip past the start of a move.
-                self._pick(1 - env.active, max(env.time, env.cup_due - 0.08 - self.release_at))
+                self._pick(1 - env.active, max(env.time, self._pick_time()))
             b = env.balls[env.active]
         self.history.append((b.pos.copy(), b.vel.copy()))
         right, grip = self._toss_action()
         left = self._return_action() if self.return_motion else self._catch_action()
         return np.r_[left, right, grip]
+
+
+class PourExpert(TwoBallExpert):
+    """Settle at the waiting point, aim the pour down the tray, then rotate about the rim."""
+
+    def reset(self):
+        super().reset()
+        self.above = self.env.cup_ik.solve(
+            self.env.target, self.env.cup_waiting, yaw=-0.36, yaw_weight=1.0, tolerance=1e-7
+        )
+
+    def _can_start_pick(self, b):
+        # The catch is still being verified when braking ends. Its independent timer
+        # must continue even after the gripper starts working on the next ball.
+        if self.env.time < self._pick_time() - 1e-9:
+            return False
+        other = self.env.balls[1 - self.env.active]
+        if other.phase == "returning" and self.env.time < self._pick_time() + 0.3:
+            return False  # target the measured stop, even if it costs the next overlap
+        return b.phase == "caught" or (b.phase == "flying" and b.in_cup >= 3)
+
+    def _plan_return(self):
+        env, r = self.env, self.cfg.relay
+        q = self.above
+        tipped = q + np.r_[np.zeros(6), r.tip_angle]
+        self.waiting = env.cup_waiting
+        start = env.data.ctrl[env.ids.left_u].copy()
+        # Align the end of untipping with the next opening. Allow time for the previous
+        # throw's brake after cup entry. Hold upright until the pickup is under way.
+        back = 1.06
+        duration = self.release_at + 0.30 + self.opening_lead
+        hold = duration - r.move - r.tip - r.pour - back
+        self.return_motion = [
+            Quintic(r.move, rest(start), rest(q)),
+            Quintic(hold, rest(q), rest(q)),
+            Quintic(r.tip, rest(q), rest(tipped)),
+            Quintic(r.pour, rest(tipped), rest(tipped)),
+            Quintic(back, rest(tipped), rest(self.waiting)),
+        ]
+        self.return_t0 = env.time
+        env.cup_due = env.time + duration
+        env.balls[env.active].throw.update(
+            move=env.time,
+            tip=env.time + r.move + hold,
+            tip_point=env.target.tolist(),
+            back=env.cup_due - back,
+            due=env.cup_due,
+        )

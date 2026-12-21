@@ -703,3 +703,186 @@ python -m juggling.video --task relay --variant v3twoball --seeds 20001 --gust .
 The `_front.mp4` views show the release more clearly. The three-quarter views show the tray and both arms.
 The films stop when both balls complete the requested cycles. The bottom line shows each ball's count and phase.
 “Overlap” marks a release made during the previous return. Use the JSON for the exact duration of the overlap.
+
+## 11. Two balls with the cup pouring at its waiting point
+
+`v3twoball2` is a scripted MuJoCo expert. It passed **29/30 calm and 29/30 pushed**. Mean throughput rose from
+7.73 to **8.70 completed returns per minute**, including the failed runs. In the pushed check the cup rim travelled
+0.141 m per cycle, down from 0.846 m. Each throw after the first overlapped the preceding roll. The remaining
+failure was during the first pickup of B. The checks and file names below cover the script only.
+
+### Sizing the high end
+
+The v1 logs lacked catch coordinates, so I replayed the same runs and measured the first sample inside the cup.
+`twov2_v3twoball_0.08.json` has 262 entries. Rim centres spanned x = 0.5694–0.7289 m and y = 0.2065–0.3689 m.
+Ball centres spanned x = 0.5695–0.7299 m and y = 0.2102–0.3720 m. A straight continuation of the old right
+edge at x = 0.63 m would miss much of that region.
+
+The four-wall tray keeps its 0.26 m inside width at each y. Only the new extension shifts sideways. The original
+floor, low wall and sides up to y = 0 stay in place. The centre moves from x = 0.50 to 0.65 m over y = 0 to
+0.13 m, then stays there to the new high wall at y = 0.40 m. The high section spans x = 0.52–0.78 m, covering
+the measured ball centres plus the 0.02 m radius. The total footprint therefore shifts to the right at the high
+end without widening either end. The sloped floor meshes continue the original plane at 0.10 rad. The low wall
+remains at y = −0.30 m and the pick band at x = 0.44–0.56 m. See the configurations in `twov2_failures.log`
+and the geometry checks in `tests/test_twoball_v2.py`.
+
+### Pour and timing
+
+The catch arm corrects for the push in flight, then settles upright at its existing waiting point
+(0.65, 0.28, 0.55) m. This gives the ball the same downhill path after catches on either side. The wrist aims
+the pour toward the low end with a yaw of −0.36 rad. Joint 7 tips by 1.45 rad. There is no carry to a separate
+tip point or translation back. In `twov2_audit.log` the rim was within 0.30 mm of the waiting point at cup exit
+on every completed return.
+
+The arms share a clock. As soon as the cup plan is known, the next pickup is timed backwards from the end of
+untipping. The previous catch still has to pass its own 0.50 s hold check. The upright pause keeps the ball in
+the cup until the hand has cleared the low end. Pouring immediately would spend the available overlap while
+the other arm was still picking up. Either ball can use the same final strip because the other is already in
+the gripper by the time it rolls through. The next pickup uses the observed resting position and waits if
+the ball is still returning.
+
+Measured times in seconds for calm seed 20000, from `twov2_check_0.json`, `twov2_audit.log` and the motion
+durations in `twov2_failures.log`.
+
+```text
+A    0.000  pick starts      5.238  release         5.600  enters cup
+cup  5.640  settle and yaw   6.480  hold upright    8.360  begin tip
+cup  9.760  dwell           10.180  begin untip    11.240  upright plan ends
+A   10.100  exits cup       10.412  hits floor     11.360  hits wall   11.780  settled
+B    5.940  pick starts     11.178  release        11.540  enters cup
+A   11.880  next pick       17.118  release
+```
+
+The 11.178 s release leaves 0.182 s of A's roll. B enters 0.300 s after the planned end of untipping.
+The JSON field `ready` measures rim position only. Use `due` for the end of the wrist motion. In both conditions
+the previous ball had been in play for 5.578 s at release. From `twov2_audit.log`, the shortest interval from
+verified rest to a new pickup was 0.040 s calm and 0.020 s pushed. This small margin limits further speedups.
+
+### Check and comparison
+
+Each condition uses seeds 20000–20029 with a 60 s budget apiece. Pushes are independent landing shifts up to
+8 cm per horizontal axis. A two-ball pass requires at least three complete cycles per colour, overlap on every
+subsequent release, no failure and joint speeds within the limits. The v1 overlap test still requires the
+returning ball to be moving downhill before first wall contact. Settling at the wall earns no overlap.
+Throughput counts all completed returns divided by all scheduled minutes, including early stops.
+
+| Variant | Calm files | Pushed files |
+|---|---|---|
+| Round 3, one ball | `twov2_single_0.json`, `twov2_v3r3_0.json` | `twov2_single_0.08.json`, `twov2_v3r3_0.08.json` |
+| Two balls v1 | `twoball_0.json`, `twov2_v3twoball_0.json` | `twoball_0.08.json`, `twov2_v3twoball_0.08.json` |
+| Two balls v2 | `twov2_check_0.json` | `twov2_check_0.08.json` |
+
+Cup travel is the mean 3D path of the rim centre between consecutive cup entries, sampled at 50 Hz. It includes
+push corrections and excludes rotation about the rim. The v1 replay matched the original entry times and cycle
+counts. All 262 shared pushes per condition matched v2 (`twov2_audit.log`). The two-ball checks sample peak joint
+speeds and contacts at 500 Hz, the one-ball comparison at 50 Hz. Limiter counts are control steps with any
+clipped joint target on that arm. Joint acceleration remains unconstrained.
+
+| Condition | Pass | Cycles/min | Rim m/cycle | Peak cup / toss | Limited cup / toss of steps | Unplanned contacts |
+|---|---:|---:|---:|---:|---:|---:|
+| One calm | 30/30 | 5.00 | 1.049 | 92.85% / 94.46% | 2,160 / 0 of 90,000 | 0 |
+| v1 calm | 29/30 | 7.73 | 0.782 | 71.61% / 92.89% | 464 / 0 of 87,468 | 0 |
+| v2 calm | 29/30 | 8.70 | 0.031 | 58.30% / 92.89% | 0 / 0 of 87,458 | 0 |
+| One pushed | 30/30 | 5.00 | 1.101 | 93.21% / 94.46% | 2,582 / 0 of 90,000 | 0 |
+| v1 pushed | 29/30 | 7.73 | 0.846 | 82.97% / 92.89% | 901 / 0 of 87,468 | 0 |
+| v2 pushed | 29/30 | 8.70 | 0.141 | 82.97% / 92.89% | 471 / 0 of 87,458 | 0 |
+
+The checks log each flight to the descending catch-plane crossing. Distances below are medians, with the
+sideways range in parentheses where it varies. The one-ball checker reconstructs release from the first control sample
+in flight. The two-ball checker uses the physics step when the fingers lose contact.
+
+| Condition | Rise (cm) | Sideways (cm) | Stop x range in metres, A then B |
+|---|---:|---:|---|
+| One calm | 9.89 | 29.20 (28.48–29.20) | 0.4977–0.4992 |
+| v1 calm | 9.89 | 29.20 | 0.4498–0.4504 and 0.5503–0.5505 |
+| v2 calm | 9.89 | 29.20 | 0.5004–0.5165 and 0.5101–0.5114 |
+| One pushed | 9.89 | 29.98 (21.25–38.54) | 0.4978–0.5030 |
+| v1 pushed | 9.89 | 30.01 (21.29–38.57) | 0.4492–0.4545 and 0.5497–0.5550 |
+| v2 pushed | 9.89 | 30.13 (21.29–38.57) | 0.4892–0.5254 and 0.4781–0.5258 |
+
+### Drop and roll
+
+`twov2_check_0.json` and `twov2_check_0.08.json` each contain 291 throws and 261 completed returns. Passing
+runs completed five A returns and four B returns. A final catch still in the cup at cutoff earns no return.
+Drop is the decrease in ball centre height from first cup exit to first floor contact. Rebound is the maximum
+rise above a plane through that contact parallel to the inclined floor, including the rest of the roll.
+Standard deviations use all stops in the condition (`twov2_audit.log`).
+
+| Measurement | Calm | Pushed |
+|---|---:|---:|
+| Overlapping releases after the first | 261/261 | 261/261 |
+| Release to previous ball's first low-wall contact | 0.180–0.256 s | 0.166–0.344 s |
+| Vertical drop | 43.41–43.89 cm | 43.36–43.97 cm |
+| Maximum rebound | 2.31 cm | 2.93 cm |
+| First impact y | 0.1799–0.1829 m | 0.1789–0.1843 m |
+| First impact to low wall | 0.946–1.024 s | 0.934–1.112 s |
+| Resting x, mean ± population SD | 0.5110 ± 0.0014 m | 0.5085 ± 0.0072 m |
+| Resting y | −0.2800 m | −0.2800 m |
+| Stops inside pick band | 261/261 | 261/261 |
+
+No return bounced out. Neither flight nor either arm touched a wall. There were no ball-ball contacts or
+returning-ball contacts with an arm. As in v1 the pushed ball alone can pass through the opening fingers
+just after release. The returning ball stays collidable throughout.
+
+### Cameras
+
+The same JSON files give segmentation counts on seeds 20000–20004 at every tenth control step, using software
+EGL. The denominator excludes the frames where that ball's centre is inside the cup. At least five pixels must
+be visible. The side policy camera is named `overhead`. The top movie uses a different camera.
+
+| Run | Ball | Front | Side | Either |
+|---|---|---:|---:|---:|
+| One calm | A | 1041/1190 | 1135/1190 | 1190/1190 |
+| v1 calm | A | 705/845 | 805/845 | 845/845 |
+| v1 calm | B | 865/980 | 930/980 | 980/980 |
+| v2 calm | A | 805/935 | 885/935 | 935/935 |
+| v2 calm | B | 900/1030 | 985/1030 | 1030/1030 |
+| One pushed | A | 1045/1201 | 1164/1201 | 1201/1201 |
+| v1 pushed | A | 705/846 | 805/846 | 846/846 |
+| v1 pushed | B | 860/979 | 932/979 | 979/979 |
+| v2 pushed | A | 806/936 | 885/936 | 936/936 |
+| v2 pushed | B | 897/1029 | 984/1029 | 1029/1029 |
+
+### Failures and the missed-catch check
+
+- Calm and pushed v2 both stopped on **20008**, B outside the pick band at 9.16 s. B started at x = 0.55824 m.
+  At x = 0.56019 m and z = 0.05473 m it was moving upward with eight finger contacts. A was still in the cup.
+  The unchanged low-height guard counted the 0.19 mm excursion as a failure. Neither run earned a cycle.
+  The same seed failed in both v1 runs at 9.36 s (section 10). Neither one-ball check had a failure.
+- In a separate fault test on seed 9942 with catch feedback disabled, the height guard called a missed catch
+  at 5.660 s. Continuing just the physics showed contact with `box_floor_extension_1` at 5.756 s.
+  The regression test also checks the tray-contact guard directly. Only a confirmed catch can transition to
+  a return. This deliberate miss is outside the scored runs. Both replays are in `twov2_failures.log`.
+
+### Reproducing the checks and films
+
+Run these commands from the repository in WSL. The checkers require new output filenames. The original run
+used absolute paths in `../juggling_results/` because the usual results directory was read-only. For the v1
+catch coordinates and travel, run the same two-ball command with `--variant v3twoball` and a fresh filename.
+Its per-throw `catch_rim`, `catch_ball` and `travel` fields now include the measurements from the replay.
+
+```bash
+. juggling/env.sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 GALLIUM_DRIVER=llvmpipe LP_NUM_THREADS=1
+for gust in 0 0.08; do
+    python -m juggling.twoball_check --variant v3twoball2 --seeds 20000-20029 --workers 3 \
+        --gust "$gust" --out "twov2_check_$gust.json"
+    python -m juggling.relay3_check --variant v3r3 --full-minute --camera-stride 10 --workers 1 \
+        --gust "$gust" --out "twov2_single_$gust.json"
+done
+python -m juggling.video --task relay --variant v3twoball2 --seeds 20000 --gust 0 --cycles 3 \
+    --slow 1 --stride 2 --views video front top --panel 'In place   /   Calm   /   20000' expert \
+    --out juggling_twoball_v2_calm.mp4
+python -m juggling.video --task relay --variant v3twoball2 --seeds 20001 --gust .08 --cycles 3 \
+    --slow 1 --stride 2 --views video front top --panel 'In place   /   Pushed   /   20001' expert \
+    --out juggling_twoball_v2_pushed.mp4
+```
+
+The main files give the three-quarter view. The `_front.mp4` files show the release and the `_top.mp4` files
+show the offset tray and the separation between pickup and return.
+
+Both film seeds reached the goal in every view (`twov2_film_calm_*.log`, `twov2_film_pushed_*.log`).
+`twov2_video_audit.log` records the decoded frame counts. The same seeds reproduced all previously saved
+throw fields for v1 and v2 in `twov2_regression.log`. The new tests passed in the project environment
+(`twov2_unit.log`). The full suite passed with the PyAV fallback in a temporary environment
+(`twov2_tests.log`, 200 tests, one torchvision deprecation warning).
