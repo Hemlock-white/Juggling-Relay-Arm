@@ -98,6 +98,14 @@ TWO_BALL = replace(
     relay=replace(ROUND3.relay, approach=2.02, tip_point=(0.50, -0.005, 0.37), move=3.42, tip=1.4, tip_angle=1.45, pour=0.42),
 )
 
+TWO_BALL_V2 = replace(
+    TWO_BALL,
+    toss=replace(TWO_BALL.toss, box_centre=(0.50, 0.05), box_inner=(0.26, 0.70), box_offset=(0.0, 0.13, 0.15)),
+    relay=replace(TWO_BALL.relay, tip_point=TWO_BALL.toss.target_centre, move=0.84),
+)
+"""Settle at the catch target. The tray changes only beyond the old high wall."""
+
+TWO_BALL_VARIANTS = ("v3twoball", "v3twoball2")
 CONFIGS = {"relay": DEFAULT, "relay3": RELAY3, "v3r1": ROUND1, "v3r2": ROUND2, "v3r3": ROUND3, "v3r3b": ROUND3B}
 VARIANTS = tuple(CONFIGS)
 _V3_THROW = ("relay3", "v3r2", "v3r3")
@@ -105,6 +113,10 @@ _V3_THROW = ("relay3", "v3r2", "v3r3")
 
 def classes(variant: str):
     """The environment (called as ``Env(render=...)``) and the script class of a variant."""
+    if variant == "v3twoball2":
+        from .twoball import TwoBallEnv, PourExpert
+
+        return partial(TwoBallEnv, TWO_BALL_V2), PourExpert
     if variant == "v3twoball":
         from .twoball import TwoBallEnv, TwoBallExpert
 

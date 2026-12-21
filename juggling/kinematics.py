@@ -33,17 +33,27 @@ class CupIK:
         jacobian = np.vstack([jp, 0.3 * jr[:2], 0.3 * yaw_weight * jr[2:3]])
         return error, jacobian
 
-    def solve(self, target: np.ndarray, q0: np.ndarray, iterations: int = 60, yaw_weight: float = 0.15, tolerance: float = 2e-4) -> np.ndarray:
+    def solve(
+        self, target: np.ndarray, q0: np.ndarray, iterations: int = 60, yaw_weight: float = 0.15,
+        tolerance: float = 2e-4, *, yaw: float | None = None,
+    ) -> np.ndarray:
+        """Hold the rim upright. For a directed pour also converge on the specified flange yaw."""
         q = np.array(q0, float)
         lo, hi = self.ids.left_range.T
         posture = q0 if self.posture is None else self.posture
         for _ in range(iterations):
             error, jac = self._error(q, np.asarray(target, float), yaw_weight)
-            if np.linalg.norm(error[:5]) < tolerance:
+            if yaw is not None:
+                r = self.data.site_xmat[self.ids.cup_site].reshape(3, 3)
+                error[-1] = 0.3 * yaw_weight * (yaw - np.arctan2(-r[1, 0], -r[0, 0]))
+            if np.linalg.norm(error[:5] if yaw is None else error) < tolerance:
                 break
             pinv = jac.T @ np.linalg.inv(jac @ jac.T + 1e-5 * np.eye(len(error)))
-            step = pinv @ error + (np.eye(7) - pinv @ jac) @ (0.05 * (posture - q))
-            q = np.clip(q + np.clip(step, -0.25, 0.25), lo + 0.02, hi - 0.02)
+            step = pinv @ error
+            if yaw is None:
+                step += (np.eye(7) - pinv @ jac) @ (0.05 * (posture - q))
+            limit = 0.25 if yaw is None else 0.1
+            q = np.clip(q + np.clip(step, -limit, limit), lo + 0.02, hi - 0.02)
         return q
 
     def joint_velocity(self, q: np.ndarray, velocity: np.ndarray) -> np.ndarray:
