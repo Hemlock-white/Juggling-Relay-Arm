@@ -48,12 +48,13 @@ class ActController:
         self.device = "cuda" if torch.cuda.is_available() else "cpu"
         self.policy = ACTPolicy.from_pretrained(checkpoint).to(self.device).eval()
         self.pre, self.post = make_pre_post_processors(self.policy.config, pretrained_path=str(checkpoint))
+        self.cameras = [k.removeprefix("observation.images.") for k in self.policy.config.input_features if k.startswith("observation.images.")]
 
     def plan(self, observations: list[dict]) -> np.ndarray:
         """(environments, replan, 7) joint targets."""
         torch = self.torch
         batch = {"observation.state": torch.from_numpy(np.stack([o["state"] for o in observations]))}
-        for camera in ("front", "overhead"):
+        for camera in self.cameras:
             images = np.stack([o[camera] for o in observations])
             if self.single_image:
                 images = np.repeat(images[..., :1], 3, axis=-1)

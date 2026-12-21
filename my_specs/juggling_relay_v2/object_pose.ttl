@@ -1,0 +1,33 @@
+# Object Poses axis for relay v2: where the ball lies when a cycle starts. Round 3: the pick area (relay2_env.REST_AREA),
+# 7 cm across the trough and 5 cm along the flat pad, which contains every place where a rolled ball stopped, split into
+# 3 x 3 cells. Full cycles and pick clips take the cells in turn. (Round 2: 2 x 2 cells over the 2 x 2 cm where rolled
+# balls had stopped; round 1: one cell, the ball always started at the pick spot.)
+#
+# Both are recorded by juggling/toss_record.py as object_position.ball and object_position.cup (metres, world frame;
+# the first frame of each episode counts). The course's existing axis is used as it is.
+
+@prefix cp:   <http://taica.course/cp/ontology#> .
+@prefix spec: <http://taica.course/cp/spec/mine#> .
+
+spec:object_pose_axis a cp:ObjectPoseAxis .
+
+# --- BEGIN OBJECT ---
+spec:object_pose_axis cp:hasRequirement spec:ball_requirement .
+
+spec:ball_requirement a cp:ObjectPositionRequirement ;
+    cp:hasTaskObject spec:ball ;
+    cp:hasAreaConfiguration spec:ball_area ;
+    cp:minEpisodesPerCell 20 .
+
+spec:ball a cp:TaskObject ;
+    cp:name "ball" .
+
+spec:ball_area a cp:AreaConfiguration ;
+    cp:hasCoverageGrid spec:ball_grid ;
+    cp:areaXMin 0.615 ; cp:areaXMax 0.685 ;
+    cp:areaYMin -0.21 ; cp:areaYMax -0.16 .
+
+spec:ball_grid a cp:CoverageGrid ;
+    cp:numCellW 3 ; cp:numCellH 3 .
+# --- END OBJECT ---
+

@@ -131,6 +131,10 @@ class TossPlanConfig:
     approach_height: float = 0.08
     close: float = 0.5
     wind_up: float = 1.0
+    leave: float | None = None
+    """With a pose to pass on the way to the ball: the time to reach it (default half of ``approach``)."""
+    lift: float | None = None
+    """Continuous pick-up: the time from the ball up to the pose above it (default ``lower``)."""
 
 
 @dataclass(frozen=True)
@@ -153,6 +157,33 @@ class RelayConfig:
     hold: float = 0.5
     time_limit: float = 60.0
     cycles_needed: int = 3
+
+
+@dataclass(frozen=True)
+class TroughConfig:
+    """Relay v2: a sloped trough from under the cup's waiting point down to the pick spot, in place of the box. The cup
+    tips where it waits; the ball drops in, rolls down and stops against the end wall. The last stretch is flat and has no
+    side walls, so the open fingers fit around the ball. Long enough for a queue of balls later."""
+
+    x: float = 0.65
+    y_top: float = 0.29
+    """Inner face of the closed top end, just past where a tipped ball drops."""
+    y_pad: float = -0.14
+    """The slope ends here; the flat pad runs from here to the end wall."""
+    y_end: float = -0.23
+    """Inner face of the end wall. Round 3 moved it from -0.20 to -0.23 m: the flat pad is now 9 cm long, so the ball can lie
+    anywhere over 5 cm along it, clear of the slope's side walls."""
+    floor_top: float = 0.255
+    """Floor height at the top end."""
+    slope: float = 0.17
+    """Radians, about 10 degrees."""
+    width: float = 0.05
+    pad_half_width: float = 0.07
+    """Half the width of the flat pad and the end wall (round 3: 14 cm, was 8.2 cm), so that a ball anywhere in the pick
+    area and the open fingers around it stay on the pad."""
+    wall: float = 0.006
+    wall_height: float = 0.035
+    end_height: float = 0.022
 
 
 @dataclass(frozen=True)
@@ -185,6 +216,7 @@ class Config:
     toss: TossConfig = field(default_factory=TossConfig)
     toss_plan: TossPlanConfig = field(default_factory=TossPlanConfig)
     relay: RelayConfig = field(default_factory=RelayConfig)
+    trough: TroughConfig = field(default_factory=TroughConfig)
 
 
 DEFAULT = Config()

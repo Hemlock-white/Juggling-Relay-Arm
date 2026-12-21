@@ -42,6 +42,9 @@ class ThrowCoverageVerifier(Verifier):
         for name, episodes in sorted(read_first_frame_vectors(root, THROW_KEY_PREFIX, len(THROW_NAMES)).items()):
             graph.add((dataset, CP.recordedThrow, Literal(name)))
             for episode_index, values in sorted(episodes.items()):
+                if all(math.isnan(v) for v in values):  # no throw by design (relay v2 pick practice)
+                    graph.add((URIRef(f"{dataset}/episode/{episode_index}"), CP.withoutThrow, Literal(name)))
+                    continue
                 if not all(math.isfinite(v) for v in values):
                     errors.append(f"Episode {episode_index}: non-finite throw for '{name}'")
                     continue

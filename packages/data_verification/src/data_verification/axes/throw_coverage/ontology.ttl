@@ -92,6 +92,9 @@ cp:ThrowPlacement a owl:Class ;
 cp:hasThrow a owl:ObjectProperty ;
     rdfs:label "has throw"@en ;
     rdfs:comment "An episode or run has the throw of each thrown object."@en .
+cp:withoutThrow a owl:DatatypeProperty ;
+    rdfs:label "without throw"@en ;
+    rdfs:comment "An episode that has no throw of this object by design (its throw is recorded as NaN), e.g. a pick-practice clip."@en .
 cp:inThrowCell a owl:ObjectProperty ; rdfs:label "in throw cell"@en .
 cp:recordedThrow a owl:DatatypeProperty ;
     rdfs:range xsd:string ;

@@ -29,6 +29,7 @@ cp:ThrowDatasetShape a sh:NodeShape ;
                 ?axis cp:hasRequirement ?req .
                 ?req a cp:ThrowRequirement ; cp:throwName ?name .
                 FILTER NOT EXISTS { ?episode cp:hasThrow ?throw . ?throw cp:name ?name . }
+                FILTER NOT EXISTS { ?episode cp:withoutThrow ?name . }
             }
         """ ;
     ] .

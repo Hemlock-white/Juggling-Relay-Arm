@@ -23,8 +23,15 @@ import torch
 
 from .config import DEFAULT, WORK_DIR
 
-CAMERAS = ("front", "overhead")
 VALIDATION_SHARE = 0.1
+
+
+def cameras(root: Path) -> list[str]:
+    """Camera names, read from the dataset: ("front", "overhead") up to Stage 3, ("front", "side") for relay v2."""
+    import json
+
+    features = json.loads((root / "meta" / "info.json").read_text())["features"]
+    return [k.removeprefix("observation.images.") for k in features if k.startswith("observation.images.")]
 
 
 def _decode(batch: list[bytes]) -> np.ndarray:
@@ -38,26 +45,27 @@ class FrameStore:
 
     def __init__(self, root: Path, device: str, check: int = 200, frames_device: str | None = None):
         shards = sorted((root / "data").glob("**/*.parquet"))
+        self.cameras = names = cameras(root)
         columns = ["episode_index", "frame_index", "observation.state", "action"]
         numbers = {c: [] for c in columns}
         # Images go to the GPU a few rows at a time, so the whole dataset is never held in the laptop's shared RAM.
-        rows, filled = sum(pq.ParquetFile(s).metadata.num_rows for s in shards), dict.fromkeys(CAMERAS, 0)
+        rows, filled = sum(pq.ParquetFile(s).metadata.num_rows for s in shards), dict.fromkeys(names, 0)
         shape = (rows, DEFAULT.camera.height, DEFAULT.camera.width)
         # "png": keep the recorded (already stacked) images compressed in memory and decode each batch; about a fifth of the
         # memory of the decoded frames, for datasets too big for the GPU and the laptop's shared RAM.
         self.png = frames_device == "png"
         self.frames_device = None if self.png else frames_device or device
         if self.png:
-            self.frames, self._pool = {c: [] for c in CAMERAS}, ThreadPoolExecutor(max_workers=6)
+            self.frames, self._pool = {c: [] for c in names}, ThreadPoolExecutor(max_workers=6)
         else:
-            self.frames = {c: torch.empty(shape, dtype=torch.uint8, device=self.frames_device) for c in CAMERAS}
+            self.frames = {c: torch.empty(shape, dtype=torch.uint8, device=self.frames_device) for c in names}
         with ThreadPoolExecutor(max_workers=4) as pool:
             for shard in shards:
-                for table in pq.ParquetFile(shard).iter_batches(batch_size=256, columns=columns + [f"observation.images.{c}" for c in CAMERAS]):
+                for table in pq.ParquetFile(shard).iter_batches(batch_size=256, columns=columns + [f"observation.images.{c}" for c in names]):
                     for c in columns:
                         values = table.column(c).to_numpy(zero_copy_only=False)
                         numbers[c].append(np.stack(values) if c in columns[2:] else values)
-                    for camera in CAMERAS:
+                    for camera in names:
                         data = [row["bytes"] for row in table.column(f"observation.images.{camera}").to_pylist()]
                         if self.png:
                             self.frames[camera].extend(data)
@@ -96,9 +104,9 @@ class FrameStore:
 
     def _check_stacking(self, shards: list[Path], n: int) -> None:
         """The images built here must equal the recorded ones."""
-        table = next(pq.ParquetFile(shards[0]).iter_batches(batch_size=1000, columns=[f"observation.images.{c}" for c in CAMERAS]))
+        table = next(pq.ParquetFile(shards[0]).iter_batches(batch_size=1000, columns=[f"observation.images.{c}" for c in self.cameras]))
         rows = np.unique(np.linspace(0, table.num_rows - 1, n).astype(int))
-        for camera in CAMERAS:
+        for camera in self.cameras:
             recorded = _decode([table.column(f"observation.images.{camera}")[int(i)].as_py()["bytes"] for i in rows])
             built = self.images(torch.as_tensor(rows, device=self.device), camera).permute(0, 2, 3, 1).cpu().numpy()
             if not np.array_equal(recorded, built):
@@ -108,7 +116,7 @@ class FrameStore:
         ahead = index[:, None] + torch.arange(chunk, device=self.device)
         end = self.end[index][:, None]
         batch = {"observation.state": self.state[index], "action": self.action[torch.minimum(ahead, end)], "action_is_pad": ahead > end}
-        for camera in CAMERAS:
+        for camera in self.cameras:
             images = self.images(index, camera).float() / 255.0
             if single_image:
                 images = images[:, :1].expand(-1, 3, -1, -1)
@@ -126,17 +134,17 @@ def make_policy(root: Path, chunk: int, replan: int, device: str, state_size: in
     from lerobot.policies.act.modeling_act import ACTPolicy
     from lerobot.policies.factory import make_pre_post_processors
 
-    cam = DEFAULT.camera
+    cam, names = DEFAULT.camera, cameras(root)
     visual = PolicyFeature(type=FeatureType.VISUAL, shape=(3, cam.height, cam.width))
     config = ACTConfig(
         chunk_size=chunk, n_action_steps=replan, device=device, push_to_hub=False,
         input_features={
-            "observation.state": PolicyFeature(type=FeatureType.STATE, shape=(state_size,)), **{f"observation.images.{c}": visual for c in CAMERAS},
+            "observation.state": PolicyFeature(type=FeatureType.STATE, shape=(state_size,)), **{f"observation.images.{c}": visual for c in names},
         },
         output_features={"action": PolicyFeature(type=FeatureType.ACTION, shape=(action_size,))},
     )
     stats = {k: {s: torch.as_tensor(np.asarray(v), dtype=torch.float32) for s, v in d.items()} for k, d in LeRobotDatasetMetadata(f"juggling/{root.name}", root=root).stats.items()}
-    for camera in CAMERAS:  # ImageNet statistics, the lerobot-train default
+    for camera in names:  # ImageNet statistics, the lerobot-train default
         stats[f"observation.images.{camera}"] = {
             "mean": torch.tensor([0.485, 0.456, 0.406]).view(3, 1, 1), "std": torch.tensor([0.229, 0.224, 0.225]).view(3, 1, 1),
         }

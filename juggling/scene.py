@@ -73,6 +73,41 @@ def _add_box(world: mujoco.MjsBody, cfg: Config) -> None:
         body.add_geom(name=f"box_{name}", size=[*size, top / 2], pos=[*pos, top / 2], **common)
 
 
+def pad_height(cfg: Config) -> float:
+    """Height of the trough's flat end (relay v2)."""
+    t = cfg.trough
+    return t.floor_top - (t.y_top - t.y_pad) * math.tan(t.slope)
+
+
+def _add_trough(world, cfg: Config) -> None:
+    """Relay v2: the sloped trough (see TroughConfig)."""
+    t = cfg.trough
+    common = dict(type=mujoco.mjtGeom.mjGEOM_BOX, rgba=[0.45, 0.30, 0.20, 1], friction=[0.6, 0.005, 0.002])
+    thick, s = 0.008, t.slope
+    z_pad = pad_height(cfg)
+    body = world.add_body(name="trough", pos=[t.x, 0, 0])
+    # The sloped part: floor and two side walls, all turned about x so that they rise towards +y.
+    length = (t.y_top - t.y_pad) / math.cos(s)
+    quat = [math.cos(s / 2), math.sin(s / 2), 0, 0]
+    rot = np.array([[1, 0, 0], [0, math.cos(s), -math.sin(s)], [0, math.sin(s), math.cos(s)]])
+    middle = np.array([0, (t.y_top + t.y_pad) / 2, (t.floor_top + z_pad) / 2])
+    half = t.width / 2 + t.wall
+    body.add_geom(name="trough_floor", size=[half, length / 2, thick / 2], pos=middle + rot @ [0, 0, -thick / 2], quat=quat, **common)
+    for side, sign in (("a", 1), ("b", -1)):
+        body.add_geom(name=f"trough_wall_{side}", size=[t.wall / 2, length / 2, t.wall_height / 2],
+                      pos=middle + rot @ [sign * (t.width / 2 + t.wall / 2), 0, t.wall_height / 2], quat=quat, **common)
+    body.add_geom(name="trough_top", size=[half, t.wall / 2, (t.wall_height + 0.02) / 2],
+                  pos=[0, t.y_top + t.wall / 2, t.floor_top + (t.wall_height + 0.02) / 2 - 0.01], **common)
+    # The flat pad and the end wall.
+    pad = t.y_pad - t.y_end
+    body.add_geom(name="trough_pad", size=[t.pad_half_width, pad / 2 + 0.01, thick / 2], pos=[0, t.y_end + pad / 2 - 0.004, z_pad - thick / 2], **common)
+    body.add_geom(name="trough_end", size=[t.pad_half_width, t.wall / 2, t.end_height / 2], pos=[0, t.y_end - t.wall / 2, z_pad + t.end_height / 2], **common)
+    # Two posts down to the table (looks only).
+    for name, y, top in (("post_a", t.y_top - 0.05, t.floor_top - 0.05 * math.tan(s)), ("post_b", t.y_end + 0.03, z_pad)):
+        body.add_geom(name=f"trough_{name}", type=mujoco.mjtGeom.mjGEOM_CYLINDER, size=[0.012, (top - thick) / 2, 0], pos=[0, y, (top - thick) / 2],
+                      rgba=[0.35, 0.36, 0.40, 1], contype=0, conaffinity=0)
+
+
 def build_spec(cfg: Config = DEFAULT, task: str = "catch") -> mujoco.MjSpec:
     """``task`` is "catch" (Stage 1), "toss" (Stage 2: adds the box, a stronger grip and wider cameras) or "relay"
     (Stage 3: as "toss", but the second camera looks from the side, where the ball's place in the box is easy to see; it
@@ -120,16 +155,28 @@ def build_spec(cfg: Config = DEFAULT, task: str = "catch") -> mujoco.MjSpec:
         friction=[0.6, 0.005, 0.002], solref=[-b.contact_stiffness, -damping_for_restitution(b.restitution, cfg.sim.timestep, b.contact_stiffness)],
     )
 
-    if task in ("toss", "relay"):
-        _add_box(world, cfg)
+    if task in ("toss", "relay", "relay2"):
+        if task == "relay2":
+            _add_trough(world, cfg)
+        else:
+            _add_box(world, cfg)
         spec.body("toss_hand").add_site(name="toss_tcp", pos=[0, 0, cfg.toss.tcp], size=[0.004] * 3, group=4)
         # Position control in metres of finger travel, strong enough to hold the ball during the swing.
         grip = spec.actuator("toss_actuator8")
         stiffness = 5000.0
         grip.gainprm[0], grip.biasprm[1], grip.biasprm[2] = stiffness, -stiffness, -100.0
         grip.ctrlrange, grip.forcerange = [-0.04, 0.04], [-2 * cfg.toss.grip_force, 2 * cfg.toss.grip_force]
-        _add_camera(world, "front", position=[2.15, 0.0, 1.25], target=[0.55, 0.0, 0.45], fovy=44)
-        if task == "relay":
+        if task == "relay2":
+            # Round 3: front-top (candidate F of relay2_cameras.py --set front-top): 58 degrees down at the pick area from
+            # 1.6 m, narrow, so the pad, the flight and the cup fill the image; 3.0-3.5 px/cm at the pad instead of 1.0-1.6.
+            _add_camera(world, "front", position=[1.45, 0.10, 1.59], target=[0.65, 0.10, 0.44], fovy=24.5)
+        else:
+            _add_camera(world, "front", position=[2.15, 0.0, 1.25], target=[0.55, 0.0, 0.45], fovy=44)
+        if task == "relay2":
+            # The front, top corner on the cup arm's side (the viewer's right, facing the robots): sees the flight, the
+            # trough and the gripper without either arm in the way.
+            _add_camera(world, "side", position=[1.55, 1.15, 1.45], target=[0.60, 0.00, 0.45], fovy=50)
+        elif task == "relay":
             _add_camera(world, "overhead", position=[0.62, -1.45, 1.30], target=[0.58, 0.02, 0.32], fovy=48)
         else:
             _add_camera(world, "overhead", position=[0.62, 0.02, 2.05], target=[0.60, 0.02, 0.3], fovy=34)
