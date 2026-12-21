@@ -92,12 +92,12 @@ def _worker(connection, controller: str) -> None:
     env.close()
 
 
-def run(controller: str, seeds: list[int], act: ActController | None = None, workers: int = 5) -> list[dict]:
+def run(controller: str, seeds: list[int], act: ActController | None = None, workers: int = 5, worker=_worker) -> list[dict]:
     context = mp.get_context("spawn")
     queue, results, pipes = list(seeds), [], []
     for _ in range(min(workers, len(seeds))):
         ours, theirs = context.Pipe()
-        process = context.Process(target=_worker, args=(theirs, controller), daemon=True)
+        process = context.Process(target=worker, args=(theirs, controller), daemon=True)
         process.start()
         ours.send(queue.pop(0))
         pipes.append((ours, process))

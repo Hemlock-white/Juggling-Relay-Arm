@@ -104,7 +104,7 @@ class FrameStore:
         return batch
 
 
-def make_policy(root: Path, chunk: int, replan: int, device: str):
+def make_policy(root: Path, chunk: int, replan: int, device: str, state_size: int = 7, action_size: int = 7):
     from lerobot.configs.types import FeatureType, PolicyFeature
     from lerobot.datasets.lerobot_dataset import LeRobotDatasetMetadata
     from lerobot.policies.act.configuration_act import ACTConfig
@@ -116,9 +116,9 @@ def make_policy(root: Path, chunk: int, replan: int, device: str):
     config = ACTConfig(
         chunk_size=chunk, n_action_steps=replan, device=device, push_to_hub=False,
         input_features={
-            "observation.state": PolicyFeature(type=FeatureType.STATE, shape=(7,)), **{f"observation.images.{c}": visual for c in CAMERAS},
+            "observation.state": PolicyFeature(type=FeatureType.STATE, shape=(state_size,)), **{f"observation.images.{c}": visual for c in CAMERAS},
         },
-        output_features={"action": PolicyFeature(type=FeatureType.ACTION, shape=(7,))},
+        output_features={"action": PolicyFeature(type=FeatureType.ACTION, shape=(action_size,))},
     )
     stats = {k: {s: torch.as_tensor(np.asarray(v), dtype=torch.float32) for s, v in d.items()} for k, d in LeRobotDatasetMetadata(f"juggling/{root.name}", root=root).stats.items()}
     for camera in CAMERAS:  # ImageNet statistics, the lerobot-train default
@@ -158,7 +158,7 @@ def main() -> None:
     train_index, val_index = torch.nonzero(~is_val).squeeze(1), torch.nonzero(is_val).squeeze(1)
     print(f"{args.dataset}: {store.episodes} episodes, {len(train_index)} training and {len(val_index)} validation frames, loaded in {time.time() - start:.0f} s", flush=True)
 
-    policy, pre, post = make_policy(root, args.chunk, args.replan, device)
+    policy, pre, post = make_policy(root, args.chunk, args.replan, device, store.state.shape[1], store.action.shape[1])
     backbone = [p for n, p in policy.named_parameters() if "backbone" in n and p.requires_grad]
     others = [p for n, p in policy.named_parameters() if "backbone" not in n and p.requires_grad]
     optimizer = torch.optim.AdamW([{"params": others, "lr": args.lr}, {"params": backbone, "lr": args.backbone_lr}], weight_decay=1e-4, fused=True)

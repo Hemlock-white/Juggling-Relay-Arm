@@ -16,6 +16,7 @@ from .throws import damping_for_restitution
 
 BALL_RGBA = [1.0, 0.75, 0.35, 1.0]
 CUP_RGBA = [0.15, 0.45, 0.75, 1.0]
+BOX_RGBA = [0.45, 0.30, 0.20, 1.0]
 RIGHT_PARK = (-0.9, -0.6, 0.0, -2.2, 0.0, 1.8, 0.785)
 """The toss arm does nothing in Stage 1; it waits here, away from the ball's path."""
 
@@ -53,7 +54,27 @@ def _add_cup(flange: mujoco.MjsBody, cfg: Config) -> None:
     )
 
 
-def build_spec(cfg: Config = DEFAULT) -> mujoco.MjSpec:
+def _add_box(world: mujoco.MjsBody, cfg: Config) -> None:
+    """An open tray whose floor slopes towards -y, so the ball rolls back to the same wall every time."""
+    t = cfg.toss
+    (cx, cy), (lx, ly), w = t.box_centre, t.box_inner, t.box_wall
+    body = world.add_body(name="box", pos=[cx, cy, 0])
+    common = dict(type=mujoco.mjtGeom.mjGEOM_BOX, rgba=BOX_RGBA, friction=[0.8, 0.01, 0.001], group=2)
+    rise, half = math.sin(t.box_slope) * ly / 2, 0.004
+    body.add_geom(
+        name="box_floor", size=[lx / 2, ly / 2 / math.cos(t.box_slope) + w, half], pos=[0, 0, t.box_floor + rise - half],
+        quat=[math.cos(t.box_slope / 2), math.sin(t.box_slope / 2), 0, 0], **common,
+    )
+    top = t.box_floor + 2 * rise + t.box_wall_height
+    for name, size, pos in (
+        ("low", [lx / 2 + w, w / 2], [0, -ly / 2 - w / 2]), ("high", [lx / 2 + w, w / 2], [0, ly / 2 + w / 2]),
+        ("left", [w / 2, ly / 2], [-lx / 2 - w / 2, 0]), ("right", [w / 2, ly / 2], [lx / 2 + w / 2, 0]),
+    ):
+        body.add_geom(name=f"box_{name}", size=[*size, top / 2], pos=[*pos, top / 2], **common)
+
+
+def build_spec(cfg: Config = DEFAULT, task: str = "catch") -> mujoco.MjSpec:
+    """``task`` is "catch" (Stage 1) or "toss" (Stage 2: adds the box, a stronger grip and wider cameras)."""
     spec = mujoco.MjSpec.from_file(str(MENAGERIE_DIR / "franka_fr3_duo" / "fr3_duo.xml"))
     spec.modelname = "juggling_relay"
     spec.option.timestep = cfg.sim.timestep
@@ -97,6 +118,19 @@ def build_spec(cfg: Config = DEFAULT) -> mujoco.MjSpec:
         friction=[0.6, 0.005, 0.002], solref=[-b.contact_stiffness, -damping_for_restitution(b.restitution, cfg.sim.timestep, b.contact_stiffness)],
     )
 
+    if task == "toss":
+        _add_box(world, cfg)
+        spec.body("toss_hand").add_site(name="toss_tcp", pos=[0, 0, cfg.toss.tcp], size=[0.004] * 3, group=4)
+        # Position control in metres of finger travel, strong enough to hold the ball during the swing.
+        grip = spec.actuator("toss_actuator8")
+        stiffness = 5000.0
+        grip.gainprm[0], grip.biasprm[1], grip.biasprm[2] = stiffness, -stiffness, -100.0
+        grip.ctrlrange, grip.forcerange = [-0.04, 0.04], [-2 * cfg.toss.grip_force, 2 * cfg.toss.grip_force]
+        _add_camera(world, "front", position=[2.15, 0.0, 1.25], target=[0.55, 0.0, 0.45], fovy=44)
+        _add_camera(world, "overhead", position=[0.62, 0.02, 2.05], target=[0.60, 0.02, 0.3], fovy=34)
+        _add_camera(world, "video", position=[2.05, -1.15, 1.15], target=[0.45, -0.02, 0.50], fovy=44)
+        return spec
+
     cx, cy, cz = cfg.catch.centre
     look = np.array([cx, (cy + cfg.catch.release[1]) / 2, (cz + cfg.catch.release[2]) / 2])
     _add_camera(world, "front", position=look + [1.45, 0.0, 0.15], target=look + [0, 0, 0.10], fovy=46)
@@ -129,7 +163,11 @@ class Indices:
         self.left_u = np.array([model.actuator(n).id for n in LEFT_JOINTS])
         self.left_range = np.array([joint(n).range for n in LEFT_JOINTS])
         self.right_q = np.array([joint(n).qposadr[0] for n in RIGHT_JOINTS])
+        self.right_v = np.array([joint(n).dofadr[0] for n in RIGHT_JOINTS])
         self.right_u = np.array([model.actuator(n).id for n in RIGHT_JOINTS])
+        self.right_range = np.array([joint(n).range for n in RIGHT_JOINTS])
+        self.finger_q = np.array([joint(f"toss_finger_joint{k}").qposadr[0] for k in (1, 2)])
+        self.grip_u = model.actuator("toss_actuator8").id
         self.ball_q = int(joint("ball_joint").qposadr[0])
         self.ball_v = int(joint("ball_joint").dofadr[0])
         self.ball_body = model.body("ball").id

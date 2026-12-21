@@ -1,7 +1,8 @@
 # Juggling Relay Arm
 
-Advanced Level project: two robot arms that toss, catch and repeat. This guide covers **Stage 1, the catch**: the
-simulator throws a ball and one arm has to catch it in a cup, seeing only camera images and its own joint angles.
+Advanced Level project: two robot arms that toss, catch and repeat. Sections 1 to 6 cover
+**Stage 1, the catch**: the simulator throws a ball and one arm has to catch it in a cup, seeing only camera images and
+its own joint angles. Section 7 covers **Stage 2, the toss**: the other arm picks the ball up and throws it into the cup.
 
 ## 1. The task
 
@@ -116,6 +117,64 @@ outside the covered cells and says which throws to record next.
 | `juggling/env.py` | The episode: reset, step, success check, images |
 | `juggling/expert.py` | The scripted catch |
 | `juggling/record.py`, `train.py`, `evaluate.py`, `video.py` | The four steps above |
+
+## 7. Stage 2: the toss
+
+| | |
+|---|---|
+| Task | The right arm picks the ball out of a box and throws it at the cup, which the left arm holds still |
+| Success | The ball passes within 6 cm of the cup's centre at the height of its rim |
+| Policy input | Front and overhead image, seven joint angles and the finger opening, 50 times per second |
+| Policy output | Seven joint targets and a gripper command (above 0.5 = open) |
+| Random per episode | Ball place in the box (12 cm), cup position (16 x 16 cm), light, small joint offsets |
+
+**The release.** Throwing with a gripper is hard because the fingers take time to open. Our hand moves like a falling
+ball from 20 ms before to 100 ms after the release. During that time the ball floats between the opening fingers, so it
+keeps the same flight even if they open one control step early or late (`tests/test_juggling_toss.py`).
+
+**The script** plans the whole motion (pick up, wind up, swing, release, brake), tries it up to three times in a private
+copy of the simulation and corrects its aim. `juggling/toss_search.py` found the release pose. It keeps the joints below
+their speed limits, the hand below 2 m/s and the fingers clear of the leaving ball. The fastest joint acceleration is
+about 20 rad/s^2, more than a real FR3 is normally allowed, so this exact swing is for simulation only.
+
+```bash
+python -m juggling.toss_evaluate --controller expert --name toss_expert
+python -m juggling.toss_evaluate --controller blind  --name toss_blind     # always throws at the centre of the area
+python -m juggling.toss_record --name toss_full --episodes 108 --workers 3
+python scripts/store.py ingest --dataset ~/juggling/datasets/toss_full --task juggling_toss
+python scripts/store.py verify --store stores/toss_full --spec my_specs/juggling_toss/object_pose.ttl
+python -m juggling.train --dataset toss_full --name act_toss
+python -m juggling.toss_evaluate --controller act --checkpoint <checkpoint> --name toss_act
+```
+
+Coverage is checked with the course's own Object Poses axis: 3 places of the ball and 3 x 3 cup cells.
+
+### Stage 2 results (18 December 2026)
+
+| Condition (same 100 tosses) | On target | 95% interval | Median miss |
+|---|---|---|---|
+| Blind throw: good pick-up, always aims at the centre of the area | 44 | 35–54% | 8.8 cm |
+| ACT, 108 demonstrations | **100** | 96–100% | 1.3 cm |
+| Scripted expert | 100 | 96–100% | under 0.1 cm |
+
+Every ball on target also stayed in the cup. The policy is the 16,000-step checkpoint, chosen on the selection seeds (50
+of 50; the 20,000-step checkpoint got 45 of 50).
+
+- **The pick-up has a thin margin.** The policy places the hand up to 2 cm beside the ball, which is about all the grasp
+  tolerates: the hand hides the ball from the overhead camera, and the front camera looks along that direction. The
+  20,000-step checkpoint missed 5 of 50; in the three we replayed, the hand closed 11 to 20 mm beside the ball.
+- **It is a short toss:** 23 cm to the side and 17 cm down in 0.37 s, and the hand moves along for the first 0.1 s. A relay
+  needs a catch policy trained on such throws.
+- One training run, in simulation only.
+
+![Stage 2](juggling_results/stage2_cup_coverage_and_hits.png)
+
+| File | What it does |
+|---|---|
+| `juggling/toss_env.py` | The episode, with a gripper that moves at the real hand's 5 cm/s |
+| `juggling/toss_plan.py`, `toss_expert.py` | The motion plan and the script that follows it |
+| `juggling/toss_search.py` | Finds the release pose (run once, stored in `config.py`) |
+| `juggling/toss_record.py`, `toss_evaluate.py` | Demonstrations and evaluation |
 
 The bounce calibration in `throws.py` and the confidence interval in `evaluate.py` are adapted from Mini PAC-MAN, an
 earlier group course project (ICT PAI, November 2026).
