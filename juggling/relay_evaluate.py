@@ -17,16 +17,17 @@ from pathlib import Path
 
 import numpy as np
 
+from .relay3_env import VARIANTS
 from .config import DEFAULT, WORK_DIR
 from .evaluate import ActController, run, wilson
 
 SEEDS = {"evaluation": range(10000, 10030), "selection": range(20000, 20010), "selection30": range(20000, 20030)}
 
 
-def _worker(connection, controller: str, gust: float, stop_after: int) -> None:
-    from .relay_env import RelayEnv
-    from .relay_expert import RelayExpert
+def _worker(connection, controller: str, gust: float, stop_after: int, variant: str = "relay") -> None:
+    from .relay3_env import classes
 
+    RelayEnv, RelayExpert = classes(variant)
     env = RelayEnv(render=controller == "act")
     expert = None if controller == "act" else RelayExpert(env, catch=controller == "expert")
     while (seed := connection.recv()) is not None:
@@ -60,6 +61,7 @@ def main() -> None:
     parser.add_argument("--stop-after", type=int, default=99, help="End an episode after this many cycles (saves time when only success matters).")
     parser.add_argument("--replan", type=int, default=5)
     parser.add_argument("--workers", type=int, default=2)
+    parser.add_argument("--variant", choices=VARIANTS, default="relay", help="relay3 and the relay v3 rounds v3r1-v3r3b: see relay3_env.CONFIGS.")
     args = parser.parse_args()
     if (WORK_DIR / "results" / f"{args.name}.json").exists():
         parser.error(f"results/{args.name}.json exists; choose another --name")
@@ -70,15 +72,17 @@ def main() -> None:
 
     start = time.time()
     act = ActController(args.checkpoint, args.replan, False) if args.controller == "act" else None
-    worker = partial(_worker, gust=args.gust, stop_after=args.stop_after)
+    worker = partial(_worker, gust=args.gust, stop_after=args.stop_after, variant=args.variant)
     results = run(args.controller, list(SEEDS[args.seeds]), act, args.workers, worker=worker)
     n, wins = len(results), sum(r["success"] for r in results)
     cycles = [r["cycles"] for r in results]
     summary = {
-        "name": args.name, "controller": args.controller, "checkpoint": str(args.checkpoint) if args.checkpoint else None, "seeds": args.seeds, "gust": args.gust,
+        "name": args.name, "variant": args.variant, "controller": args.controller, "checkpoint": str(args.checkpoint) if args.checkpoint else None, "seeds": args.seeds, "gust": args.gust,
         "replan": args.replan if act else None, "episodes": n, "three_cycles": wins, "success_rate": wins / n, "ci95": [round(v, 4) for v in wilson(wins, n)],
         "cycles_mean": round(float(np.mean(cycles)), 2), "cycles": dict(sorted(Counter(cycles).items())),
-        "failures": dict(Counter(r["failure"] for r in results if r["failure"])), "seconds": round(time.time() - start, 1),
+        # A run can also end at the time limit without a detected failure, e.g. a ball that slipped out of the hand below
+        # the cup's height and left the table (Stage 3's script on seed 20006): counted as "time limit".
+        "failures": dict(Counter(r["failure"] or "time limit" for r in results if r["failure"] or not r["success"])), "seconds": round(time.time() - start, 1),
     }
     out = WORK_DIR / "results"
     (out / f"{args.name}.jsonl").write_text("".join(json.dumps(r) + "\n" for r in results))

@@ -17,7 +17,7 @@ import numpy as np
 from .config import DEFAULT, G, LIGHT_INTENSITY, LIGHT_TEMPERATURE, Config
 from .env import temperature_to_rgb
 from .toss_env import FINGER_OPEN, TossEnv
-from .toss_plan import TossArm, plan_toss
+from .toss_plan import SPEED, TossArm, plan_toss
 
 
 @lru_cache(maxsize=2)
@@ -36,20 +36,30 @@ def relay_plan_config(cfg: Config) -> Config:
     return replace(cfg, toss_plan=replace(cfg.toss_plan, approach=cfg.relay.approach))
 
 
+_SOLID_CONTACTS: dict[int, tuple[np.ndarray, np.ndarray]] = {}
+
+
 class RelayEnv(TossEnv):
     TASK = "relay"
+    resting = staticmethod(resting_pose)
+    lifted_above = 0.15
+    """m. A ball touching the hand counts as picked up (phase "held") once it is this high; losing the touch after that
+    is the release."""
 
     def __init__(self, cfg: Config = DEFAULT, render: bool = True):
         super().__init__(cfg, render)
-        self.home = resting_pose(cfg)
+        self.home = self.resting(cfg)
         self.cup_waiting = self.cup_ik.solve(np.array(cfg.toss.target_centre), self.cup_home, iterations=300)
         t = cfg.toss
         self.box_low = np.array([t.box_centre[0] - t.box_inner[0] / 2, t.box_centre[1] - t.box_inner[1] / 2])
         self.box_high = np.array([t.box_centre[0] + t.box_inner[0] / 2, t.box_centre[1] + t.box_inner[1] / 2])
         m = self.model
         self._hand = np.array([g for g in range(m.ngeom) if m.body(m.geom_bodyid[g]).name.startswith(("right_", "toss_"))])
-        self._hand_contacts = (self.model.geom_contype[self._hand].copy(), self.model.geom_conaffinity[self._hand].copy())
+        # The model is shared by every environment in the process. Take the solid contacts from the first environment that
+        # uses it: one made after a run that ended while the fingers were see-through would otherwise keep them see-through.
+        self._hand_contacts = _SOLID_CONTACTS.setdefault(id(m), (m.geom_contype[self._hand].copy(), m.geom_conaffinity[self._hand].copy()))
         self.ghost_until = None
+        self.limited = [0, 0]
 
     def _fingers_solid(self, solid: bool) -> None:
         """The model is shared by every environment in this process, so this is always undone (reset, timeout)."""
@@ -79,6 +89,7 @@ class RelayEnv(TossEnv):
         mujoco.mj_forward(m, d)
         self.opening, self.grip_command = True, FINGER_OPEN
         self.cycles, self.failure, self.log = 0, None, []
+        self.limited = [0, 0]  # control steps in which the speed limit held back the cup arm / the toss arm
         self._new_cycle()
         self._previous_ball = d.xpos[i.ball_body].copy()
         for frames in self._frames.values():
@@ -95,6 +106,7 @@ class RelayEnv(TossEnv):
     def copy_from(self, other: "RelayEnv") -> None:
         """Continue from the exact state of another environment (used by the script to practise a toss)."""
         mujoco.mj_copyData(self.data, self.model, other.data)
+        self.limited = [0, 0]
         for name in ("steps", "time", "ball_x", "target", "light", "opening", "grip_command", "cycles", "phase", "lifted", "release_time",
                      "landing", "landing_time", "pushed", "in_cup_steps", "caught", "resting_steps", "failure", "_previous_ball", "ghost_until"):
             value = getattr(other, name)
@@ -105,6 +117,14 @@ class RelayEnv(TossEnv):
         m, d, i, n = self.model, self.data, self.ids, self.cfg.sim.substeps
         before = d.ctrl[np.r_[i.left_u, i.right_u]].copy()
         goal = np.r_[np.clip(action[:7], *i.left_range.T), np.clip(action[7:14], *i.right_range.T)]
+        if self.cfg.relay.speed_limit is not None:
+            # As a real FR3 controller would refuse it: no joint target moves faster than the limit.
+            most = np.r_[SPEED, SPEED] * self.cfg.relay.speed_limit * self.cfg.sim.control_dt
+            over = np.abs(goal - before) > most + 1e-12
+            if over.any():
+                self.limited[0] += bool(over[:7].any())
+                self.limited[1] += bool(over[7:].any())
+                goal = before + np.clip(goal - before, -most, most)
         for k in range(1, n + 1):
             d.ctrl[np.r_[i.left_u, i.right_u]] = before + (goal - before) * k / n
             self._move_fingers(bool(action[14] > 0.5))
@@ -121,7 +141,7 @@ class RelayEnv(TossEnv):
         ball = d.xpos[i.ball_body].copy()
         if self.phase in ("box", "held"):
             held = self._held()
-            if held and ball[2] > 0.15:
+            if held and ball[2] > self.lifted_above:
                 self.phase = "held"
             elif self.phase == "held" and not held:
                 self.phase, self.release_time = "flying", self.time

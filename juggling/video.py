@@ -22,6 +22,7 @@ import mujoco
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
+from .relay3_env import VARIANTS
 from .config import WORK_DIR
 from .env import CatchEnv
 from .evaluate import ActController
@@ -124,12 +125,14 @@ def main() -> None:
     parser.add_argument("--slow", type=int, default=SLOW, help="1 = real time, 2 = half speed")
     parser.add_argument("--replan", type=int, default=5)
     parser.add_argument("--views", nargs="+", choices=("video", "front", "top"), default=["video"], help="Camera angles, one file each")
+    parser.add_argument("--variant", choices=VARIANTS, default="relay", help="Relay only: see relay3_env.CONFIGS.")
     args = parser.parse_args()
 
     controllers = [(t, c if c in ("expert", "still", "blind") else ActController(Path(c), args.replan, False)) for t, c in args.panel]
     if args.task == "relay":
-        from .relay_env import RelayEnv as Env
-        from .relay_expert import RelayExpert as Expert
+        from .relay3_env import classes
+
+        Env, Expert = classes(args.variant)
     elif args.task == "toss":
         from .toss_env import TossEnv as Env
         from .toss_expert import TossExpert as Expert

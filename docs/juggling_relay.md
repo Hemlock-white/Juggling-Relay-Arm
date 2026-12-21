@@ -298,8 +298,273 @@ Videos: `juggling_stage3_catch_calm.mp4` and `juggling_stage3_catch_pushes.mp4` 
 | `juggling/relay_catches.py` | Catches by push distance from the result logs |
 | `juggling/video.py` | Frames now kept compressed in memory (7-15 times smaller, exact): three views of three panels took about 6 GB per seed |
 
-A third version with a sloped trough, a high juggling toss and a new side camera was tried on branch `stage3-relay-v2`;
-its toss could not be planned within the FR3 joint speed limits (see that branch's guide, section 9).
+A third version with a sloped trough, a bigger toss and a corner camera was tried on branch `stage3-relay-v2` (that
+branch's guide, section 9). In four training rounds its policy finished at most 5 of 30 pushed relays; the pick-up from
+the trough's pad kept failing. Relay v3 (section 9 below) goes back to this second try instead.
+
+## 9. Relay v3: the bigger throw and a longer box, on top of catch practice (20 December 2026)
+
+Branch `stage3-relay-v3`, made from `stage3-relay` (the catch-practice policy above, 24 of 30 pushed relays). Catch
+practice changed only the skill that had been measured failing, on top of a pick-up that already worked; relay v2 changed
+the pick-up and lost its rounds to it. So v3 keeps everything of catch practice and changes two things:
+
+| | Stage 3, catch practice | Relay v3 |
+|---|---|---|
+| Throw | Rises 7.7 cm above where the ball leaves the fingers, 22 cm sideways to the cup (calm), 0.36 s | Relay v2's arc: rises 9.9 cm, 29 cm sideways (calm), 0.36 s. A new release pose, planned from the box |
+| Box | 26 x 16 cm inside, floor sloping 0.10 rad towards the low wall, four walls 5.4 cm high | 26 x 30 cm: the high end moves from y = -0.14 to 0.00 m. Same low wall, slope and width; the walls' tops follow the floor 4.6 cm above it (Stage 3's height at the low end), so the high wall is 8.4 cm high. Four walls |
+| Where the cup tips | 3 cm inside the high wall (y = -0.17 m) | 5 cm inside the new high wall (y = -0.05 m), 12 cm closer to where it catches; the ball rolls down to the low wall |
+| Kept | | The ball's place against the low wall (x within ±6 cm at the start), the pick-up and its stops (ready pose to the ball 0.8 s, lowering, closing, lifting), both cameras, the push at the release, the 0.3 s pass-through, no pause after the catch, the data recipe and the specs (`my_specs/juggling_relay/`) |
+
+![Stage 3 and relay v3 at the top of the first throw](juggling_results/relay3_scene_vs_stage3.png)
+
+**Why a new release pose.** Relay v2's pose cannot be thrown from the box: picking the ball at the low wall and swinging
+to that release needs 95–116% of the FR3 joint speed limits, depending on where the ball lies; leaving the arm's resting
+pose after the throw needs 181% in 0.8 s, and on the way the fingers touch the waiting cup. The release search
+(`toss_search.py --variant relay3`) uses v2's arc targets (planned rise 12.5 cm, at least 30 cm sideways, flight
+0.32–0.45 s) and checks the whole cycle the script runs: from the resting pose through the ready pose to the ball at
+−6, 0 and +6 cm along the low wall, then the throw, within 95% of the joint speed limits and without touching the cup.
+Two non-pick-up moves get more time: resting pose to ready pose 1.2 s (was 0.8 s) and the wind-up after the lift 1.2 s
+(was 1.0 s). With 2 workers on the laptop for 6 min plus refining: 10 usable poses. The best (stored in `RELAY3`):
+release at (0.609, −0.018, 0.656), flight 0.377 s, at most 94% of the joint speed limits, planned peak hand speed
+2.02 m/s (relay v2's pose: 2.05 m/s planned).
+
+**Where the check runs.** The script steers from the simulator's state, not from the camera images, so its check does
+not depend on the machine: the laptop re-run of relay v2's gate came out exactly as on the cloud, camera counts included
+(that branch's guide, section 9). The release search and the check therefore ran on the laptop. Everything the policy
+sees or is judged on (recording, training, selection, evaluation) runs on one cloud instance, because the two renderers
+differ in 3.5–5.7% of the pixels and that changed relay v2's policy (5 of 30 on the cloud, 0 of 30 on the laptop). The
+cloud job runs the check again first and stops if any run differs from the laptop's (`brev/check_compare.py`).
+
+**Script check** (`python -m juggling.relay3_check --seeds 20000-20029 --gust 0.08 --workers 2 --out relay3_check_30.json`,
+laptop, 4.5 min; 30 pushed selection runs with pushes up to 8 cm):
+
+| | Relay v3 | Target |
+|---|---|---|
+| Runs reaching 3 cycles | **30 / 30**, in 26.4–26.5 s each | at least 28 |
+| Rise above where the ball leaves the fingers | 9.9 cm in all 90 throws | at least 9 cm |
+| Sideways, release to the cup's height (with pushes) | 21–39 cm, median 30.1 cm | median at least 28 cm |
+| Flight time | 0.36 s | |
+| Measured peak hand speed | 1.92 m/s | |
+| Toss arm joint speeds | at most 94.5% of the limits | within 95% |
+| Where the 90 tipped balls stopped | against the low wall, within 0.23 cm of the box's middle, at most 0.72 s after leaving the cup | inside the ±6 cm where episodes start |
+| Arms touching each other or the box | never | never |
+| Cameras (seeds 20000–20004) | `front` saw the ball in all 270 flight frames, the side camera in 17%; some camera saw it in all 5,287 frames while it was out of the cup | `front` sees the flight |
+
+The cup tips at the box's middle in x, as in Stage 3, so every ball after the first is picked within a few millimetres of
+the middle; only the first ball starts anywhere within ±6 cm.
+
+Calm throws (seeds 20000–20001, 6 throws each, `--gust 0`):
+
+| | Rise above where the ball leaves the fingers | Sideways | Flight | Top of the arc |
+|---|---|---|---|---|
+| Stage 3 (catch practice) | 7.7 cm | 21.7–22.5 cm | 0.36 s | 0.81 m |
+| **Relay v3** | **9.9 cm** | **28.5–29.2 cm** | 0.36 s | 0.78 m |
+| Relay v2 (its gate, with pushes) | 9.9–10.2 cm | median 30.5 cm | 0.37 s | |
+
+The v3 throw rises about 30% more above the hand and goes about 30% farther sideways, like relay v2's. Its top is 3 cm
+lower than Stage 3's because it is released 6 cm lower (0.656 m against 0.719 m).
+
+**Joint speeds.** The check also measures how fast the joints really turn in the simulation; the simulator does not
+enforce the limits by itself. A real FR3 does: going over a joint's velocity, acceleration or jerk limit aborts the motion
+at once ([Franka: robot limits](https://frankarobotics.github.io/docs/robot_specifications.html); FR3: 2.62 rad/s for
+joints 1–4, 5.26, 4.18 and 5.26 rad/s for joints 5–7, 10 rad/s² and 5000 rad/s³ for every joint). On the same two pushed
+runs (seeds 20000–20001), Stage 3's script went over the speed limits: its toss arm reached 163% (joint 4, leaving the
+resting pose in 0.8 s) and its cup arm 157–210%. In v3 as above, the toss arm stays at 94%, but the cup arm still goes
+over (10 pushed runs, by phase):
+
+| Cup arm | Share of the speed limit | Joint |
+|---|---|---|
+| Catch | 23–79% for most pushes; 108–121% for the two largest (9.8 cm and more) | 2 |
+| Move to the tip point (1.0 s) | 179% | 2 |
+| Tip and tip back (0.5 s each) | 157% | 7 |
+| Move back (1.0 s) | 129% | 2 |
+
+Accelerations, estimated from the measured speeds at 50 Hz, are over the 10 rad/s² limit as well: about 12–13 rad/s² in
+the throw's swing and brake (the planned throw peaks at 17), up to about 53 rad/s² while tipping and 46 in hard catches.
+Rounds 1–3 below enforce the speed limits; the acceleration limits are not enforced yet.
+
+### Rounds: one change at a time
+
+Each round differs from the one before in one thing, and all rounds are recorded, trained and evaluated on the same
+cloud instance (the laptop's renderer differs). Round 0 is catch practice exactly as it was (the same 200 episode seeds
+from 6400, the same training settings), so every later round has a reference on the same machine. Each round trains on
+the 32,000-step schedule and stops at 24,000 steps, as the catch-practice run did (it ended at about 23,500).
+
+| Round | Variant | Change from the round before |
+|---|---|---|
+| 0 | `relay` | none: catch practice on the cloud |
+| 1 | `v3r1` | the speed limits: the environment holds back any joint target that would move faster than the FR3 allows (`relay.speed_limit`, for the script and the policy alike); the script plans within 95% (the cup's moves to and from the tip point are stretched as needed, `relay.plan_speed`; tipping 0.85 s; resting pose to ready pose 1.4 s) |
+| 2 | `v3r2` | the bigger throw (relay v3's release pose and timings) |
+| 3 | `v3r3` or `v3r3b` | the longer box and the tip point in it; with the bigger throw if round 2's policy finishes at least 20 of 30 pushed runs, otherwise without (`brev/rounds_v3.sh`) |
+
+**Script check of every round** (laptop, `relay3_check.py --variant <round> --seeds 20000-20029 --gust 0.08 --workers 3`,
+results `check30_<variant>.json`; the cloud job runs it again and compares run by run):
+
+| Round | Runs reaching 3 cycles | Time for 3 cycles | Highest joint speed, cup arm / toss arm | Rise, sideways (median) |
+|---|---|---|---|---|
+| 0 (`relay`) | 29 / 30 | 24.3–24.6 s | 213% / 164% | 7.7 cm, 23.3 cm |
+| 1 (`v3r1`) | 29 / 30 | 30.4–32.3 s | 93% / 94% | 7.7 cm, 23.3 cm |
+| 2 (`v3r2`) | **30 / 30** | 30.4–32.3 s | 93% / 95% | 9.9 cm, 30.1 cm |
+| 3 (`v3r3`) | **30 / 30** | 29.4–31.1 s | 93% / 95% | 9.9 cm, 30.1 cm |
+| 3b (`v3r3b`) | 29 / 30 | 29.5–31.1 s | 93% / 94% | 7.7 cm, 23.3 cm |
+
+In every round the tipped balls stopped against the low wall within 0.3 cm of the box's middle, the arms never touched
+each other or the box, and the `front` camera saw the ball in 99.6–100% of the flight frames.
+
+- **The miss with Stage 3's throw is one seed, 20006, in rounds 0, 1 and 3b:** the ball, gripped about 2 cm off its
+  centre, slips out of the hand during the swing (as in Stage 3's first try), leaves below the cup's height and falls off
+  the table. The environment has no failure for that, so the run ends at the 60 s limit; `relay_evaluate.py` now counts
+  such runs as "time limit". Failed demonstrations are recorded again with new seeds, so the datasets are not affected.
+  With the bigger throw the grasp is found from the ready pose and the ball does not slip on that seed.
+- **The speed limiter** held back the cup arm in about 2.5% of the control steps (rounds 1 and 2, seeds 20000–20004:
+  202 and 196 of about 7,800): mostly while tipping and tipping back, where the script's targets lead the planned motion
+  by 0.1 s of speed, plus hard catches and the start of the move to the tip point. The toss arm was never held back.
+
+### The cloud run (20–21 December 2026)
+
+Brev instance (GCP g2-standard-32: one NVIDIA L4 with 22 GB usable, 32 vCPUs, 128 GB RAM), two rounds at a time, 15
+processes each. Every file is uploaded to the private Hugging Face repo `Physical-AI-G3-2026-Fall/juggling-v3-work` as it
+is written (`brev/hf_sync.py`). Times below are local (UTC+8).
+
+- **Script check on the instance:** in every round the same as the laptop's, run by run (cycles, failures, times, joint
+  speeds, contacts). The arc and stop numbers differed only in the last digits (at most 3e-10 m), which the first,
+  exact comparison counted as a difference and stopped both rounds at 20:13; the comparison now allows 1e-6
+  (`brev/check_compare.py`). The camera counts differ, as expected from the renderer: the side camera saw the ball in
+  21% of the flight frames on the instance against 11% on the laptop (round 0).
+- **Out of GPU memory once:** the two trainings hold 9.0 and 9.9 GB; both rounds started their 8,000-step selection at the
+  same moment and the second one did not fit. Only the selections crashed; they ran again after training. Since then
+  policy evaluations take turns on the GPU (`flock` in `pipeline_v3.sh`).
+- **Training:** about 2.8 steps/s per round with two at a time, 2 h 20 min to 24,000 steps.
+- **Files:** 518 files (10.66 GB: datasets, checkpoints, results, videos, job logs) are in the Hugging Face repo and on
+  the laptop in `~/juggling/`, checked by sha256 against the instance (job logs in `~/juggling/v3_jobs/jobs/`). The spec
+  check stores (`stores/v3r*_catch`) were not uploaded, because `hf_sync.py` looked for the stores folder only when it
+  started, before the first check made it; they were copied to the laptop over ssh (35 files, sha256 checked), and
+  `hf_sync.py` now looks on every pass. Videos: `juggling_v3r{0,1,2,3}_{calm,pushes}{,_front,_top}.mp4` (seeds 10000 and
+  10001) in `final/juggling_results/`. The instance was gone a few minutes after the download was checked (not deleted
+  from the laptop), before `hf auth logout` could run there.
+
+| Round | Episodes (full + catch clips) | Frames | Attempts | Specs (landing 3 x 3, ball 3 cells) |
+|---|---|---|---|---|
+| 0 | 50 + 150 | 31,550 | 205 | met |
+| 1 | 50 + 150 | 38,041 | 205 | met |
+| 2 | 50 + 150 | 37,997 | 200 | met |
+| 3 | 50 + 150 | 36,822 | 200 | met |
+
+Round 0's dataset has the same counts as `relay_catch` on the laptop (200 episodes, 31,550 frames, 205 attempts): the
+same episodes, drawn by the instance's renderer. Its training is the same as well: the validation error was 0.0452,
+0.0411, 0.0303, 0.0289 and 0.0283 at 4,000 to 20,000 steps, against 0.0458, 0.0405, 0.0320, 0.0289 and 0.0283 on the
+laptop.
+
+**Choosing the checkpoint** (30 pushed selection runs reaching 3 cycles, seeds 20000–20029):
+
+| Checkpoint | Round 0, replan 1 | Round 0, replan 5 | Round 2, replan 1 | Round 2, replan 5 |
+|---|---|---|---|---|
+| 8,000 | 0 | 0 | 0 | 2 |
+| 12,000 | 1 | 5 | 3 | 2 |
+| 16,000 | 0 | 16 | 0 | 6 |
+| 20,000 | 8 | 3 | 0 | **15** |
+| 24,000 | 16 | **21** | 2 | 8 |
+
+On the laptop, catch practice's checkpoints at replan 1 gave 0, 18, 0 and 27 of 30 at 8,000–20,000 steps. With the same
+data and the same validation error, the instance's 20,000-step checkpoint finishes 8.
+
+**Evaluation** (30 runs of 60 s, seeds 10000–10029, the same as every earlier round):
+
+| Controller | With pushes: 3 cycles reached | Mean cycles | Calm: 3 cycles reached | Mean cycles | Pushed catches |
+|---|---|---|---|---|---|
+| Catch practice on the laptop (19 December, for reference) | 24 / 30 (63–91%) | 5.2 | 24 / 30 (63–91%) | 5.1 | 156/157 |
+| **Round 0**: catch practice on the instance (24,000 steps, replan 5) | **12 / 30** (25–58%) | 2.3 | **17 / 30** (39–73%) | 4.2 | 68/87 |
+| **Round 2**: + speed limits + bigger throw (20,000 steps, replan 5) | **14 / 30** (30–64%) | 2.5 | **11 / 30** (22–54%) | 2.1 | 74/96 |
+| Script, rounds 0 / 2 | 30 / 30 | 7.0 / 5.0 | 30 / 30 | 7.0 / 5.0 | 210/210, 150/150 |
+| Cup held still, rounds 0 / 2 | 0 / 30 | 0.6 | 30 / 30 | 7.0 / 5.0 | 19/49, 18/48 |
+
+The failures that ended the runs (a run that has reached 3 cycles goes on until a failure or 60 s): round 0 with pushes
+19 missed catches and 7 failed pick-ups, calm 2 and 12; round 2 with pushes 22 missed catches, calm 25, and no failed
+pick-up in either.
+
+| Push | Round 0 | Round 2 | Cup held still (round 0) |
+|---|---|---|---|
+| under 4 cm | 16/17 | 14/18 | 7/7 |
+| 4 to 8 cm | 41/51 | 44/54 | 12/29 |
+| over 8 cm | 11/19 | 16/24 | 0/13 |
+
+- **The same recipe catches worse on the instance.** The script and the still cup came out the same on both machines (the
+  still cup caught 19 of 49 pushed tosses on both); the policy did not: 68 of 87 pushed catches against 156 of 157. The
+  difference is in the images (another renderer) and the training run, not in the data or the validation error. So
+  catch practice's 24 of 30 depended on the machine and the run, and round 0 is the reference for rounds 1–3.
+- **Round 2 is level with round 0 with pushes and lower calm**, within each other's intervals. Its policy never failed a
+  pick-up; every failure is a missed catch. Round 1 (speed limits without the bigger throw) separates the two changes.
+- **Round 3 keeps the bigger throw.** The rule was that round 3 keeps it if round 2 finishes at least 20 of 30 pushed runs,
+  a bar set against the laptop's 24 of 30 before round 0 was known. Round 2 finished 14, so the job started round 3
+  without it (`v3r3b`; it recorded 200 episodes and trained for 2 minutes). Against round 0 on the same machine (12 of 30)
+  the bigger throw did not make the pushed relay worse, so round 3 was restarted with the throw and the box (`v3r3`), at
+  23:42 on 20 December, by the user's decision.
+
+**Rounds 1 and 3.** Their 8,000-step selections hung: with the two trainings holding 20.2 of the 22 GB, one rendering
+process of the selection could not be created (`Offscreen framebuffer is not complete`), and `evaluate.run` waits for
+answers from every process, so it waited for the dead one. Both selections were stopped at 01:04 on 21 December; the
+trainings went on, and the full selection ran after training. `evaluate.run` should stop when a process dies; not
+changed during the run.
+
+| Checkpoint | Round 1, replan 1 | Round 1, replan 5 | Round 3, replan 1 | Round 3, replan 5 |
+|---|---|---|---|---|
+| 8,000 | 0 | 0 | 0 | 0 |
+| 12,000 | 2 | 0 | 0 | 7 |
+| 16,000 | 0 | 0 | 2 | 13 |
+| 20,000 | 1 | 14 | 0 | **23** |
+| 24,000 | 10 | **23** | 0 | 17 |
+
+In all four cloud rounds re-planning every 5 steps chose better than every step (catch practice on the laptop: every
+step, 27 of 30).
+
+**All rounds** (evaluation seeds 10000–10029; the script finished 30 of 30 and the still cup 0 of 30 with pushes in every
+round):
+
+| Round | Change | Checkpoint | With pushes: 3 cycles reached | Calm | Pushed catches | Failures with pushes |
+|---|---|---|---|---|---|---|
+| 0 | none (catch practice on the instance) | 24,000, replan 5 | 12 / 30 (25–58%) | 17 / 30 (39–73%) | 68/87 | 19 missed catches, 7 failed picks |
+| 1 | + FR3 speed limits | 24,000, replan 5 | **25 / 30** (66–93%) | **29 / 30** (83–99%) | 127/132 | 5 missed catches, 3 failed picks |
+| 2 | + bigger throw | 20,000, replan 5 | 14 / 30 (30–64%) | 11 / 30 (22–54%) | 74/96 | 22 missed catches |
+| 3 | + longer box | 20,000, replan 5 | **22 / 30** (56–86%) | **29 / 30** (83–99%) | 109/124 | 15 missed catches |
+
+| Push | Round 0 | Round 1 | Round 2 | Round 3 |
+|---|---|---|---|---|
+| under 4 cm | 16/17 | 23/23 | 14/18 | 19/22 |
+| 4 to 8 cm | 41/51 | 78/80 | 44/54 | 66/73 |
+| over 8 cm | 11/19 | 26/29 | 16/24 | 24/29 |
+
+- **Goals 1 and 2 are met with the speed limits on.** Round 3 has the bigger throw (9.9 cm rise, 30 cm sideways) and the
+  30 cm box with four walls, keeps every joint within the FR3 speed limits, and its policy finished 22 of 30 pushed
+  relays (the agreed bar: 20) and 29 of 30 calm ones; the script finished 30 of 30.
+- **The speed limits did not make it harder.** Round 1 finished 25 of 30 against round 0's 12; the intervals do not
+  overlap. Why it is better is not known. Its cycles are slower (30–32 s for 3 cycles against 24 s), so its datasets have
+  20% more frames, and the cup's moves after the catch, which the policy has to copy, are slower.
+- **Differences between rounds are not reliable below about 12 of 30.** Round 0 and catch practice on the laptop had the
+  same episodes and the same validation error and finished 12 and 24. Round 3 (round 2 plus the box) finished 22 against
+  round 2's 14. So the throw and the box cost at most a few runs (round 3 against round 1: 22 against 25), but one
+  training run per round cannot say more. Rounds 0 and 2 were trained at the same time, and so were rounds 1 and 3; no
+  reason is known why that would matter.
+- **What fails.** In the speed-limited rounds the policy hardly fails a pick-up (3, 0 and 0 with pushes; round 0: 7);
+  almost every failure is a missed catch, most with pushes over 4 cm.
+- **Not done:** the acceleration limits (10 rad/s²) are not enforced: the throw reaches about 12–13 rad/s² and the tip
+  more. Goal 3 (two balls) was to start only if goals 1 and 2 were met before 20:00 on 20 December; it was not started.
+
+| File | What it does |
+|---|---|
+| `juggling/relay3_env.py` | `RELAY3` (the throw, the box, the tip point, the timings), the round configs `ROUND1`–`ROUND3B`, and `classes(variant)` |
+| `juggling/relay_env.py` (`relay.speed_limit`), `relay_expert.py` (`relay.plan_speed`) | The speed limiter in the environment; the cup's moves stretched to stay within the limits |
+| `juggling/train.py --stop-at` | Stop early but keep the learning-rate schedule of `--steps` |
+| `juggling/scene.py` (`box_wall_above_floor`) | Box walls whose tops follow the sloped floor |
+| `juggling/toss_search.py --variant relay3` | Release search from the box, checking the whole cycle |
+| `juggling/relay3_check.py --variant` | Script check: cycles, arc, joint and hand speeds, how often the speed limiter acted, where tipped balls stop, contacts, cameras |
+| `juggling/relay_record.py`, `relay_evaluate.py`, `video.py` `--variant relay3` | Recording, evaluation and films of v3 |
+| `juggling/brev/` | `setup_v3.sh`, `rounds_v3.sh` (the rounds in order), `pipeline_v3.sh` (one round), `check_compare.py`, `hf_sync.py` (uploads to a private Hugging Face repo) |
+| `tests/test_relay3.py` | The low wall is Stage 3's; each round changes only its own settings |
+
+From `stage3-relay-v2`, unchanged: `toss_plan.py` (options for a pose to pass through and where the grasp search
+starts; Stage 3 does not use them), `relay_expert.py` (`GRASP_FROM_READY`) and `relay_env.py` (fingers made solid again
+in every new environment after a run that ended while they were see-through). Stage 3's relay and toss tests pass with
+them (9 of 9).
 
 The bounce calibration in `throws.py` and the confidence interval in `evaluate.py` are adapted from Mini PAC-MAN, an
 earlier group course project (ICT PAI, November 2026).

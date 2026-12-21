@@ -20,6 +20,7 @@ import time
 
 import numpy as np
 
+from .relay3_env import VARIANTS
 from .config import DEFAULT, DEMO_SEEDS, WORK_DIR
 from .coverage import balanced_cells
 
@@ -55,13 +56,13 @@ def push_in_cell(seed: int, cell: int) -> np.ndarray:
 _env = _expert = None
 
 
-def _init_worker() -> None:
+def _init_worker(variant: str = "relay") -> None:
     global _env, _expert
-    from .relay_env import RelayEnv
-    from .relay_expert import RelayExpert
+    from .relay3_env import classes
 
-    _env = RelayEnv(render=True)
-    _expert = RelayExpert(_env)
+    Env, Expert = classes(variant)
+    _env = Env(render=True)
+    _expert = Expert(_env)
 
 
 def _demonstrate(job: tuple[int, int, bool]) -> dict:
@@ -98,6 +99,7 @@ def main() -> None:
     parser.add_argument("--workers", type=int, default=3)
     parser.add_argument("--overwrite", action="store_true")
     parser.add_argument("--clips", type=int, default=0, help="Catch-practice episodes to add after the full cycles.")
+    parser.add_argument("--variant", choices=VARIANTS, default="relay", help="relay3 and the relay v3 rounds v3r1-v3r3b: see relay3_env.CONFIGS.")
     args = parser.parse_args()
 
     from lerobot.datasets.lerobot_dataset import LeRobotDataset
@@ -117,7 +119,7 @@ def main() -> None:
     start, attempts, seeds, clips = time.time(), 0, [], 0
     pending = [(int(c) % CELLS**2, False) for c in balanced_cells(args.episodes)] + [(OUTER_CELLS[k % len(OUTER_CELLS)], True) for k in range(args.clips)]
     next_seed = args.first_seed
-    with mp.get_context("spawn").Pool(args.workers, _init_worker) as pool:
+    with mp.get_context("spawn").Pool(args.workers, _init_worker, (args.variant,)) as pool:
         while pending:
             jobs = [(next_seed + i, cell, clip) for i, (cell, clip) in enumerate(pending)]
             next_seed += len(jobs)
