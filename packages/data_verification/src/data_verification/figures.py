@@ -14,6 +14,8 @@ from pathlib import Path
 from .axes.image_augmentation.coverage import LightingCheck, LightingComparison
 from .axes.object_pose.compare import ObjectPositionComparison
 from .axes.object_pose.coverage import ObjectPositionCheck
+from .axes.throw_coverage.coverage import Requirement as ThrowRequirement
+from .axes.throw_coverage.coverage import ThrowCheck, ThrowComparison
 
 ANNOTATE_MAX = 0  # no numbers inside cells (too crowded); counts are read from the colorbar
 BELOW, COVERED, UNSAMPLED = "#e8a0a0", "#6bb26b", "#dddddd"
@@ -132,6 +134,23 @@ def _comparison_figure(count_cells, run_cells, minimum, inside, labels, title, a
     return _save(fig, path)
 
 
+def _throw_figure(req: ThrowRequirement, counts: list[int], runs: dict[int, tuple[int, int]] | None, title: str, path: Path) -> Path:
+    """One column per flight-time range: episodes per landing cell and, for a rollout, its success rate below."""
+    nx, ny, nt = req.bins
+    (x0, x1), (y0, y1), _ = [(float(lo), float(hi)) for lo, hi in req.ranges]
+    fig, axes = _pyplot().subplots(1 if runs is None else 2, nt, figsize=(5.4 * nt, 4.6 if runs is None else 9.2), squeeze=False)
+    for t in range(nt):
+        low, high = req.bounds((0, 0, t))[2]
+        layer = [k for k in range(req.size) if req.cell(k)[2] == t]
+        rects = {k: (*req.bounds(req.cell(k))[0], *req.bounds(req.cell(k))[1]) for k in layer}
+        labels, inside = ("landing x (m)", "landing y (m)"), (x0, x1, y0, y1)
+        _counts_panel(fig, axes[0][t], [(rects[k], counts[k]) for k in layer], req.min_episodes, inside, labels, f"flight time {low:.2f}-{high:.2f} s", True)
+        if runs is not None:
+            _runs_panel(fig, axes[1][t], [(rects[k], *runs.get(k, (0, 0))) for k in layer], inside, labels, "rollout: caught / thrown", True)
+    fig.suptitle(title)
+    return _save(fig, path)
+
+
 def figure_dir(store_root: Path) -> Path:
     return store_root / "figures"
 
@@ -180,6 +199,10 @@ def save_figures(store_root: Path, result, checks: bool = True, comparisons: boo
                         f"{t.light}: episodes per cell ({t.cells_covered}/{t.cells_total} covered)", annotate,
                         out / f"{check.spec}__{t.light}.png",
                     ))
+            elif isinstance(axis, ThrowCheck):
+                for t in axis.coverage:
+                    title = f"{t.throw}: demonstrations per throw cell ({t.cells_covered}/{t.req.size} covered)"
+                    paths.append(_throw_figure(t.req, t.counts, None, title, out / f"{check.spec}__{t.throw}_throw.png"))
     for comparison in result.comparisons if comparisons else []:
         for axis in comparison.axes:
             stem = f"{comparison.spec}__{comparison.rollout}"
@@ -209,4 +232,9 @@ def save_figures(store_root: Path, result, checks: bool = True, comparisons: boo
                         r.min_episodes, (float(r.i0), float(r.i1), float(r.t0), float(r.t1)), ("intensity", "color temperature (K)"), light.light, annotate,
                         compare_out / f"{stem}__{light.light}.png",
                     ))
+            elif isinstance(axis, ThrowComparison):
+                for t in axis.throws:
+                    runs = {t.req.index(c.cell): (c.runs, c.successes) for c in t.cells.values() if c.inside}
+                    title = f"{t.throw}: demonstrations (top) and rollout (bottom) per throw cell"
+                    paths.append(_throw_figure(t.req, t.counts, runs, title, compare_out / f"{stem}__{t.throw}_throw.png"))
     return paths

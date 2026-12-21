@@ -1,0 +1,10 @@
+imageio==2.38.2
+imageio-ffmpeg==0.8.2
+lerobot==0.4.4
+matplotlib==3.11.2
+mujoco==4.1.0
+numpy==2.4.6
+pillow==13.0.0
+pyarrow==26.0.1
+pyopengl==4.0.0
+pytest==9.2.0

@@ -23,6 +23,8 @@ OBJECT_POSITION_KEY_PREFIX = "object_position."
 OBJECT_POSITION_NAMES = ["x", "y", "z"]
 LIGHTING_KEY_PREFIX = "lighting."
 LIGHTING_NAMES = ["intensity", "color_temperature"]
+THROW_KEY_PREFIX = "throw."
+THROW_NAMES = ["landing_x", "landing_y", "flight_time"]
 OBJECT_COLOR_KEY_PREFIX = "object_color."
 OBJECT_COLOR_NAMES = ["r", "g", "b"]
 
